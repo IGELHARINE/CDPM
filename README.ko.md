@@ -4,7 +4,7 @@
 
 [English README](README.md)
 
-![CDPM: Claude Code 에이전트를 위한 번호 붙은 Chrome 슬롯](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png)
+![CDPM: Claude Code 에이전트를 위한 번호 붙은 Chrome 슬롯](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261130c)
 
 CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 두고, 여러 Claude Code 세션과 서브에이전트가 번호만으로 조종하게 해 주는 MCP 서버입니다. *"3번 켜줘"*, *"1번에서 로그인하고 2번에서 양식 채워줘"* 식으로 씁니다. 슬롯마다 프로필이 따로 있는 평범한 Chrome이라, 로그인이 다음에도 유지되고 사람이 쓰는 브라우저와 똑같습니다.
 
@@ -20,13 +20,13 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 `cdpm observe`로 켜져 있는 모든 슬롯을 한 페이지에서 실시간으로 봅니다. 슬롯마다 한 줄, 탭은 탭 줄 순서대로, 창마다 맨 앞 탭의 ★에 불이 들어오고, 칸마다 에이전트의 마지막 동작이 나옵니다. 아래는 시험 중인 슬롯 5개입니다 (1번 창 모드, 2~5번 창 없음).
 
-![옵저버: 슬롯 5개를 한 페이지에서](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png)
+![옵저버: 슬롯 5개를 한 페이지에서](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261130c)
 
 ## 봇 탐지 시험
 
 CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 국내 대형 티켓 예매 사이트, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile, Cloudflare 챌린지 (2026-11-30, Chrome 158). 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
 
-![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png)
+![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130c)
 
 ## 무엇이 다른가
 

@@ -4,7 +4,7 @@
 
 [한국어 README](README.ko.md)
 
-![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png)
+![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261130c)
 
 CDPM is an MCP server that keeps up to 99 Chrome instances ("slots") on fixed debugging ports and lets any number of Claude Code sessions and subagents drive them by number: *"open slot 3"*, *"log in on slot 1, then fill the form in slot 2"*. Each slot is an ordinary Chrome with its own profile, so logins stick between runs and the browser is the same one you would use by hand.
 
@@ -20,13 +20,13 @@ Nine subagents on slots 11-19 (headless). Slots 11-18 each read a GitHub reposit
 
 `cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Below, five slots during a test run (slot 1 windowed, 2–5 headless).
 
-![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png)
+![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261130c)
 
 ## Bot detection
 
 Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
 
-![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png)
+![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130c)
 
 ## What is different
 
