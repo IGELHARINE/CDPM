@@ -10,17 +10,17 @@ body { --bg: #111214; --panel: #1b1d21; --ink: #e9eaec; --muted: #8b9099; --line
 body.light { --bg: #f3f4f6; --panel: #ffffff; --ink: #1d2025; --muted: #6b717c; --line: #dde0e5; --scroll: #c6cbd3; --scrollHover: #a9afb9; --numPct: 88%; --numTo: #000; --numShadow: rgba(0,0,0,.12); --shot: #e8eaee; --side: #fafbfc; --dim: #7c828c; --strong: #111; --txt: #33373e; --pop: #ffffff; --popLine: #d5d9df; --sep: #e3e6ea; --hover: #eef0f3; --btn: #f6f7f9; --btnLine: #d5d9df; --toastBg: #1d2025; --toastInk: #fff; --veil: rgba(0,0,0,.35); }
 button { font: inherit; color: inherit; }
 /* 스크롤 막대: 어두운 바탕에 묻히는 가는 막대 (기본 막대는 밝고 두꺼워서 화면과 패널 사이에 흰 줄처럼 보인다) */
-#view, #feed, #ask .box { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
-#view::-webkit-scrollbar, #feed::-webkit-scrollbar, #ask .box::-webkit-scrollbar { width: 8px; height: 8px; }
-#view::-webkit-scrollbar-track, #feed::-webkit-scrollbar-track, #ask .box::-webkit-scrollbar-track { background: transparent; }
-#view::-webkit-scrollbar-thumb, #feed::-webkit-scrollbar-thumb, #ask .box::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 4px; border: 2px solid var(--bg); }
-#view::-webkit-scrollbar-thumb:hover, #feed::-webkit-scrollbar-thumb:hover { background: var(--scrollHover); }
+#view, #ask .box { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+#view::-webkit-scrollbar, #ask .box::-webkit-scrollbar { width: 8px; height: 8px; }
+#view::-webkit-scrollbar-track, #ask .box::-webkit-scrollbar-track { background: transparent; }
+#view::-webkit-scrollbar-thumb, #ask .box::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: 4px; border: 2px solid var(--bg); }
+#view::-webkit-scrollbar-thumb:hover { background: var(--scrollHover); }
 /* 슬롯 번호: 배경 없이 슬롯 색 전자시계 숫자만 (슬롯 아이콘과 같은 모양). 묶음 왼쪽 여백에 크게 한 번만 나온다 */
 .num { --c: #888; display: inline-flex; align-items: center; color: color-mix(in srgb, var(--c) var(--numPct), var(--numTo)); filter: drop-shadow(0 1px 1.5px var(--numShadow)); cursor: pointer; }
 .num svg { height: 44px; width: auto; display: block; }
 /* 평소에는 비어 있고, 연결이 끊겼을 때만 글이 나온다 */
 /* 연결이 끊겼을 때만 메시지 칸 맨 위에 한 줄 뜬다 */
-#state { color: #f59e0b; font-size: 12px; padding: 7px 12px; border-bottom: 1px solid var(--line); background: rgba(245,158,11,.08); }
+#state { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 60; color: #f59e0b; font-size: 12px; padding: 5px 12px; border: 1px solid rgba(245,158,11,.4); border-radius: 999px; background: var(--pop); }
 #state:empty { display: none; }
 .opts { display: flex; gap: 4px; align-items: center; }
 .opts button { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 3px 9px; cursor: pointer; }
@@ -89,28 +89,14 @@ button { font: inherit; color: inherit; }
 .shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; pointer-events: none; }
 .shot img.fit { object-fit: contain; object-position: center; }
 /* 크게 볼 때도 작을 때와 같은 고정 비율(16:9)로 둔다. 페이지 비율대로 늘어나 길쭉해지지 않게, 폭만 넓어진다 */
-#side { width: 300px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; background: var(--side); }
-/* 조작 막대를 위에 따로 두지 않고(화면 위가 비어 보인다) 패널 맨 위에 둔다: 한 줄 칸 수, 연결이 끊겼을 때의 알림 */
-#foot { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex: none; }
-/* 버튼이 줄 전체를 고르게 채운다 (한쪽에 빈 자리가 남지 않게) */
-#foot .opts { flex: 1; }
-/* 테두리 없이 글자만: 고른 것만 밝고 굵게 */
-#foot .opts button { flex: 1; padding: 3px 0; background: none; border: 0; color: var(--dim); }
-#foot .opts button:hover { color: var(--ink); }
-#foot .opts button.on { background: none; color: var(--strong); font-weight: 700; }
-#foot .opts #theme { flex: 1.2; display: inline-flex; align-items: center; justify-content: center; color: var(--ink); cursor: pointer; }
-#foot .opts #theme svg { width: 15px; height: 15px; display: block; }
-#feed { flex: 1; overflow: auto; padding: 10px 12px 12px; }
-.ev { display: grid; grid-template-columns: 56px 1fr; gap: 0 8px; padding: 8px 0; border-bottom: 1px solid var(--line); font-size: 12px; }
-/* 왼쪽: 시간, 그 아래 슬롯 번호(전자시계 숫자). 묶음 왼쪽 큰 숫자(44px)의 절반 남짓 크기 */
-.ev .meta { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; }
-.ev time { color: var(--muted); font-variant-numeric: tabular-nums; }
-.ev .chip { display: inline-flex; }
-.ev .chip svg { height: 24px; width: auto; }
-.ev .body { min-width: 0; }
-.ev .who { font-weight: 600; }
-.ev .txt { color: var(--txt); white-space: pre-wrap; overflow-wrap: anywhere; margin-top: 2px; }
-.none { color: var(--muted); padding: 18px 0; font-size: 12px; }
+/* 오른쪽 좁은 세로 줄: 맨 위 밝은·어두운 테마, 그 아래 한 줄 칸 수 1~10 (메시지 칸은 없앴다) */
+#side { width: 44px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0; background: var(--side); }
+#side button { width: 32px; height: 28px; padding: 0; background: none; border: 0; border-radius: 6px; color: var(--dim); font: inherit; cursor: pointer; font-variant-numeric: tabular-nums; }
+#side button:hover { color: var(--ink); background: var(--hover); }
+#side button.on { color: var(--strong); font-weight: 700; }
+#side #theme { display: inline-flex; align-items: center; justify-content: center; color: var(--ink); margin-bottom: 8px; }
+#side #theme svg { width: 15px; height: 15px; display: block; }
+#side .opts { display: flex; flex-direction: column; gap: 2px; }
 #empty { padding: 60px 16px; text-align: center; color: var(--muted); }
 #menu { position: fixed; z-index: 60; min-width: 230px; max-width: 340px; padding: 5px; border-radius: 8px; background: var(--pop); border: 1px solid var(--popLine); box-shadow: 0 18px 50px rgba(0,0,0,.55); display: none; }
 #menu.on { display: block; }
@@ -162,7 +148,7 @@ function seg(n) {
 }
 
 const q = new URLSearchParams(location.search);
-let slots = [], frames = new Map(), msgs = new Map(), clientId = '';
+let slots = [], frames = new Map(), clientId = '', reviving = false;
 let pick = new Set((q.get('slots') || '').split(',').map(Number).filter(Boolean));   // 비어 있으면 전부
 const remember = (k, v) => { try { localStorage.setItem('cdpm-watch-' + k, v); } catch {} };
 const recall = (k) => { try { return localStorage.getItem('cdpm-watch-' + k); } catch { return null; } };
@@ -267,20 +253,6 @@ function render() {
   fresh.clear();
   if (measure()) tell();   // 칸 수나 보는 슬롯이 바뀌어 칸 크기가 달라졌으면 알린다
 }
-function renderSide() {
-  // 새 메시지가 위에 쌓이는데, 아래로 스크롤해 읽던 중이면 통째로 다시 그릴 때 맨 위로 튕긴다.
-  // 맨 위(최신)를 보고 있었으면 그대로 위에 두고, 아래로 내려가 있었으면 보던 자리를 유지한다.
-  const feed = $('feed'), atTop = feed.scrollTop <= 2, prevTop = feed.scrollTop, prevH = feed.scrollHeight;
-  const nums = new Set(shown().map((s) => s.no));
-  const chip = (n) => '<span class="chip num" style="--c:' + colorOf(n) + '" title="slot ' + n + '">' + seg(n) + '</span>';
-  // 에이전트끼리 주고받은 메시지만 보여 준다 (관제 화면이 보낸 'user (watch)' 안내는 사람이 한 일이라 뺀다)
-  const all = [...msgs.entries()].filter(([n]) => nums.has(n)).flatMap(([n, items]) => items.map((m) => ({ ...m, slot: n }))).filter((m) => m.from !== 'user (watch)').sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 100);   // 가장 최근 100개만
-  // 멈춤·다시 시작 알림은 에이전트에게 주는 긴 지시문이라 사람이 볼 짧은 말로 바꾼다
-  const short = (m) => /^\[paused\]/.test(m.text) ? 'Slot ' + m.slot + ' paused' : /^\[resumed\]/.test(m.text) ? 'Slot ' + m.slot + ' resumed' : m.text;
-  const html = all.map((m) => '<div class="ev"><div class="meta"><time>' + clock(m.at) + '</time>' + chip(m.slot) + '</div><div class="body"><div><span class="who">' + esc(m.from) + '</span>' + (m.to ? ' → ' + esc(m.to) : '') + '</div><div class="txt">' + esc(short(m)) + '</div></div></div>').join('') || '<div class="none">No agent messages yet.</div>';
-  feed.innerHTML = html;
-  if (!atTop) feed.scrollTop = prevTop + (feed.scrollHeight - prevH);
-}
 // 칸이 화면에서 실제로 차지하는 폭(실제 픽셀)을 같이 알린다 → 서버가 그 크기에 맞는 그림을 받는다
 let tileW = 0, viewW = 0;
 function measure() {
@@ -308,7 +280,6 @@ function connect() {
     for (const k of frames.keys()) if (!now.has(k)) frames.delete(k);
     // 끄는 중에는 칸을 다시 만들지 않는다 (끌던 칸이 사라져 놓기가 꼬이지 않게). 놓거나 그만두면 그때 다시 그린다
     if (drag || (!fresh.size && layoutSig() === drawnSig)) { patchCells(); if (drag) laterRender = true; } else render();
-    renderSide();
   });
   es.addEventListener('frame', (e) => {
     const f = JSON.parse(e.data), k = f.slot + ':' + f.id;
@@ -317,8 +288,16 @@ function connect() {
     // 첫 화면이면 '…' 글자만 지우고 그림을 안내(.notice) 앞에 넣는다 (안내는 남긴다)
     if (el) { let img = el.querySelector('img'); if (!img) { for (const n of [...el.childNodes]) if (n.nodeType === 3) n.remove(); img = el.insertBefore(document.createElement('img'), el.firstChild); } img.src = 'data:image/jpeg;base64,' + f.data; }
   });
-  es.addEventListener('messages', (e) => { const m = JSON.parse(e.data); msgs.set(m.slot, m.items); renderSide(); });
-  es.onerror = () => { $('state').textContent = 'reconnecting…'; };
+  es.onerror = () => {
+    $('state').textContent = 'reconnecting…';
+    // 서버가 다시 켜지면 표가 바뀌어 이 페이지의 접속은 거절된다(연결이 닫힘). 서버가 살아 있으면 새로고침해 새 표를 받는다.
+    // 그냥 두면 마지막으로 받은 화면(이미 닫힌 탭 등)에 멈춰 있다.
+    if (es.readyState === EventSource.CLOSED && !reviving) {
+      reviving = true;
+      const check = () => fetch('/ping', { cache: 'no-store' }).then((r) => (r.ok ? location.reload() : setTimeout(check, 3000)), () => setTimeout(check, 3000));
+      setTimeout(check, 1000);
+    }
+  };
 }
 // 그림이 들어올 때마다 그 창의 모양을 보고 채울지(비슷함) 전체를 넣을지(많이 다름) 정한다
 $('view').addEventListener('load', (e) => { const i = e.target; if (i.tagName !== 'IMG' || !i.naturalHeight) return; const r = i.naturalWidth / i.naturalHeight / (16 / 9); i.classList.toggle('fit', r < 0.85 || r > 1.18); }, true);
@@ -329,7 +308,7 @@ setInterval(() => {
 
 // ── 한 줄 칸 수 (패널 맨 위) ──
 // 한 줄 칸 수 (고른 값은 이 브라우저에 기억), 밝은/어두운 테마
-$('foot').onclick = (e) => {
+$('side').onclick = (e) => {
   const c = e.target.closest('[data-c]');
   if (c) { cols = Number(c.dataset.c); remember('cols', String(cols)); render(); }
   if (e.target.closest('#theme')) { const light = !document.body.classList.contains('light'); document.body.classList.toggle('light', light); remember('theme', light ? 'light' : 'dark'); }
@@ -339,7 +318,7 @@ document.body.classList.toggle('light', recall('theme') === 'light');
 function fold(no, only) {
   if (only) { const others = listed().filter((s) => s.no !== no); const allFolded = others.every((s) => folded.has(s.no)); for (const s of others) allFolded ? folded.delete(s.no) : folded.add(s.no); folded.delete(no); }
   else folded.has(no) ? folded.delete(no) : folded.add(no);
-  tell(); render(); renderSide();
+  tell(); render();
 }
 
 // ── 크게 보기: 칸을 누르면 그 자리에서 한 줄을 다 차지하고, 그 탭만 빠르고 크게 받는다 ──
@@ -469,7 +448,7 @@ function slotMenu(no, e) {
 }
 addEventListener('click', (e) => { if (!e.target.closest('#menu')) $('menu').classList.remove('on'); });
 addEventListener('keydown', (e) => { if (e.key === 'Escape') { $('menu').classList.remove('on'); if (big) zoom(big); } });
-connect(); renderSide();
+connect();
 `;
 
 export function watchPage(token: string): string {
@@ -478,7 +457,8 @@ export function watchPage(token: string): string {
 <html lang="en" translate="no"><head><meta charset="utf-8"><meta name="google" content="notranslate"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CDPM Watch</title><style>${CSS}</style></head>
 <body>
 <div id="body"><div id="view"></div>
-  <div id="side"><div id="foot"><div class="opts"><button id="theme" title="Light / dark"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button><button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button><button data-c="5">5</button><button data-c="6">6</button><button data-c="7">7</button><button data-c="8">8</button></div></div><div id="state"></div><div id="feed"></div></div></div>
+  <div id="side"><button id="theme" title="Light / dark"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button><div class="opts" title="Tiles per row"><button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button><button data-c="5">5</button><button data-c="6">6</button><button data-c="7">7</button><button data-c="8">8</button><button data-c="9">9</button><button data-c="10">10</button></div></div></div>
+<div id="state"></div>
 <div id="menu"></div><div id="toast"></div>
 <div id="ask"><div class="box"></div></div>
 <script>${js}</script>

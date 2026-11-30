@@ -11,10 +11,11 @@ import path from 'node:path';
 import { CdpConnection } from '../cdp/client.js';
 import { listPages, listPagesAndPrints, probe, type PageTarget } from '../cdp/targets.js';
 import { bubbleDetail, hostsOf, permissionBubbles, type BubbleDetail } from '../chrome/bubbles.js';
-import { macPermissionBubbles, stopMacBubbles } from '../chrome/mac-bubbles.js';
-import { cdpmHome, paths } from '../paths.js';
+import { macPermissionBubbles, macTabStrip, stopMacBubbles, type StripTab } from '../chrome/mac-bubbles.js';
+import { stopWinTabs, winTabStrip } from '../chrome/win-tabs.js';
+import { cdpmHome } from '../paths.js';
 import { pauseSlots, resumeSlots } from '../pause.js';
-import { sendMessage, type Message } from '../registry/messages.js';
+import { sendMessage } from '../registry/messages.js';
 import { withSlotLock } from '../registry/lock.js';
 import { readRegistry } from '../registry/store.js';
 import { forgetSlot } from '../service.js';
@@ -118,7 +119,6 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
   let slots: SlotInfo[] = [];
   let lastState = '';
   const activity: Activity[] = [];
-  const messages = new Map<number, { mtime: number; items: Message[] }>();
   const seenAction = new Map<string, string>();      // 탭 → 마지막으로 본 조작 시각
   let known = new Set<string>();
   let idleSince = Date.now();
@@ -148,6 +148,9 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
   };
   /** 슬롯 안에서 앞 탭이 바뀐 것 같을 때: 그 슬롯 탭들의 보임 상태를 바로 다시 보고, 상태를 곧 보낸다 */
   const wakeSlot = (slot: number) => {
+    // 앞 탭이 바뀐 것 같으면 탭 줄(별표·순서)도 바로 다시 읽는다 (3초를 기다리지 않게)
+    const st = strips.get(slot);
+    if (st) st.at = 0;
     for (const [key, x] of tabs) if (key.startsWith(`${slot}:`)) x.wake?.();
     soonScan();
   };
@@ -155,6 +158,11 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
   const soonScan = () => { if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = undefined; void scan(); }, 120); };
   /** 슬롯마다 마지막으로 앞에 있던 탭 (창이 최소화·가려지면 이 탭에 별표를 둔다) */
   const lastFront = new Map<number, string>();
+  /** CDPM이 번호를 아직 안 붙인 탭(사람이 직접 연 탭 등)을 관제가 처음 본 순서 → 칸 순서가 섞이지 않게 */
+  const firstSeen = new Map<string, number>();
+  let seenCounter = 0;
+  /** macOS: 슬롯 Chrome의 탭 줄 순서 (접근성으로 읽음, 3초마다). CDP로는 탭 줄 순서를 알 수 없다 */
+  const strips = new Map<number, { at: number; tabs: StripTab[]; reading?: boolean }>();
   /** 권한 요청 말풍선의 글·버튼 (말풍선마다 한 번만 읽는다) */
   const bubbleInfo = new Map<string, BubbleDetail>();
   const bubbleReading = new Set<string>();
@@ -311,7 +319,8 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
           // 루프가 이미 돌고 있으면(잠깐 안 보다가 다시 본 경우) 새로 만들지 않는다
           if (!t.running) { t.running = true; void watchTab(no, t, p.webSocketDebuggerUrl ?? `ws://127.0.0.1:${portOf(no)}/devtools/page/${p.id}`).catch(() => undefined).finally(() => { t.running = false; }); }
         } else if (t.watching) { t.watching = false; t.wake?.(); }
-        info.tabs.push({ targetId: p.id, id: tr?.id ?? '', seq: tr?.seq ?? Number.MAX_SAFE_INTEGER, title: p.title, url: p.url, hidden: t.hidden, openedBy: tr?.openedBy, last: tr?.last && { agent: tr.last.agent, action: tr.last.action, at: tr.last.at }, summary: tr?.summary?.text, ...(printIds.has(p.id) ? { print: true } : {}), ...(t.dialog ? { dialog: t.dialog } : {}), ...(t.unresponsive ? { unresponsive: true } : {}) });
+        if (!firstSeen.has(key)) firstSeen.set(key, ++seenCounter);
+        info.tabs.push({ targetId: p.id, id: tr?.id ?? '', seq: tr?.seq ?? 1e9 + firstSeen.get(key)!, title: p.title, url: p.url, hidden: t.hidden, openedBy: tr?.openedBy, last: tr?.last && { agent: tr.last.agent, action: tr.last.action, at: tr.last.at }, summary: tr?.summary?.text, ...(printIds.has(p.id) ? { print: true } : {}), ...(t.dialog ? { dialog: t.dialog } : {}), ...(t.unresponsive ? { unresponsive: true } : {}) });
         // 활동 기록: 조작 시각이 바뀐 탭
         if (tr?.last && seenAction.get(key) !== tr.last.at) {
           // 에이전트가 이 탭을 조작했다 → 숨은 탭이어도 바뀐 화면을 찍는다 (주소·제목이 그대로인 조작: 입력·클릭·스크롤 등)
@@ -329,11 +338,44 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
         // 말풍선 안의 글은 한 번만 읽는다 (PowerShell, 약 0.6초). 다 읽으면 다시 보낸다
         if (!d && !bubbleReading.has(b.key)) { bubbleReading.add(b.key); void bubbleDetail(b).then((x) => { bubbleReading.delete(b.key); if (x) { if (bubbleInfo.size > 50) bubbleInfo.clear(); bubbleInfo.set(b.key, x); lastState = ''; soonScan(); } }); }
       }
-      // Chrome이 주는 순서는 "최근에 앞에 있던 순"이라 볼 때마다 바뀐다 → 탭 번호 순서로 고정한다
+      let frontFromStrip = false;
+      // Chrome이 주는 순서는 "최근에 앞에 있던 순"이라 볼 때마다 바뀐다 → 탭 번호(처음 본 순서)로 고정한다
       info.tabs.sort((a, b) => a.seq - b.seq);
-      const visible = info.tabs.filter((x) => x.hidden === false && !x.print);
-      if (visible.length) { for (const x of visible) x.front = true; lastFront.set(no, visible[0].targetId); }
-      else { const keep = info.tabs.find((x) => x.targetId === lastFront.get(no)); if (keep) keep.front = true; }
+      // 창 모드: 크롬 탭 줄의 실제 순서로 다시 놓는다 (macOS는 접근성, Windows는 UI 자동화로 읽음. 제목으로 맞추고,
+      // Chrome이 붙이는 " - 메모리 사용량 - …" 같은 덧말은 앞부분으로 비교)
+      if ((process.platform === 'darwin' || process.platform === 'win32') && pages && !rec?.headless && rec?.pid) {
+        const st = strips.get(no);
+        if ((!st || Date.now() - st.at > 3000) && !st?.reading) {
+          strips.set(no, { at: st?.at ?? 0, tabs: st?.tabs ?? [], reading: true });
+          const sig = (x: StripTab[]) => x.map((y) => `${y.s ? '*' : ''}${y.t}`).join('\n');
+          void (process.platform === 'darwin' ? macTabStrip(rec.pid) : winTabStrip(rec.pid)).then((w) => {
+            const tabsNow = w.flat();
+            const old = strips.get(no)?.tabs ?? [];
+            strips.set(no, { at: Date.now(), tabs: tabsNow });
+            if (sig(old) !== sig(tabsNow)) { lastState = ''; soonScan(); }
+          }, () => strips.set(no, { at: Date.now(), tabs: [] }));
+        }
+        const strip = strips.get(no)?.tabs ?? [];
+        if (strip.length) {
+          const rank = new Map<string, number>();
+          let selectedHits = 0;
+          strip.forEach((e, i) => {
+            const hit = info.tabs.find((x) => !rank.has(x.targetId) && !x.print && (e.t === (x.title || x.url) || e.t.startsWith(`${x.title || x.url} - `)));
+            if (!hit) return;
+            rank.set(hit.targetId, i);
+            // 별표: 창마다 그 창 탭 줄에서 선택된 탭 (가려지거나 최소화돼도 그대로. 탭을 떼어 창이 여럿이면 창마다 하나)
+            if (e.s) { hit.front = true; selectedHits++; }
+          });
+          info.tabs.sort((a, b) => (rank.get(a.targetId) ?? 1e6) - (rank.get(b.targetId) ?? 1e6) || a.seq - b.seq);
+          if (selectedHits) frontFromStrip = true;
+        }
+      }
+      // 탭 줄을 못 읽는 경우(창 없는 슬롯, 접근성 권한 없음): 화면에 보이는 탭에 별표, 하나도 안 보이면 마지막으로 앞에 있던 탭
+      if (!frontFromStrip) {
+        const visible = info.tabs.filter((x) => x.hidden === false && !x.print);
+        if (visible.length) { for (const x of visible) x.front = true; lastFront.set(no, visible[0].targetId); }
+        else { const keep = info.tabs.find((x) => x.targetId === lastFront.get(no)); if (keep) keep.front = true; }
+      }
       out.push(info);
     }));
     // macOS: 권한 요청 말풍선은 접근성으로 읽는다 (창 모드 슬롯 전부를 한 번에). Windows는 위에서 슬롯마다 창 제목으로 찾는다
@@ -347,6 +389,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     }
     for (const [key, t] of tabs) {
       if (live.has(key)) continue;
+      firstSeen.delete(key);
       t.watching = false;
       t.wake?.();
       tabs.delete(key);
@@ -357,25 +400,9 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     slots = out.sort((a, b) => a.no - b.no);
     const json = JSON.stringify(slots);
     if (json !== lastState) { lastState = json; for (const c of clients) c.res.write(`event: state\ndata: ${JSON.stringify(slots.filter((s) => wants(c, s.no)))}\n\n`); }
-    // 슬롯 메시지: 파일이 바뀐 슬롯만 다시 읽는다
-    for (const no of nums) {
-      let mtime = 0;
-      try { mtime = fs.statSync(paths.messages(no)).mtimeMs; } catch { /* 메시지 없음 */ }
-      const had = messages.get(no);
-      if (had?.mtime === mtime) continue;
-      const items = mtime ? readMessages(no) : [];
-      messages.set(no, { mtime, items });
-      push('messages', { slot: no, items }, (c) => wants(c, no));
-    }
   }
 
-  function readMessages(slot: number): Message[] {
-    try {
-      return fs.readFileSync(paths.messages(slot), 'utf8').split('\n').filter(Boolean).slice(-80).map((l) => JSON.parse(l) as Message);
-    } catch {
-      return [];
-    }
-  }
+
 
   // ── 관제 화면에서 누른 것: Chrome에 바로 시킨다 ──
   async function browserOf(slot: number): Promise<CdpConnection> {
@@ -484,7 +511,6 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       res.write(`event: hello\ndata: ${JSON.stringify({ version: VERSION, id: (c as any).id = randomBytes(6).toString('hex') })}\n\n`);
       res.write(`event: state\ndata: ${JSON.stringify(slots.filter((s) => wants(c, s.no)))}\n\n`);
       for (const [key, t] of tabs) { const slot = Number(key.split(':')[0]); if (t.last && wants(c, slot)) res.write(`event: frame\ndata: ${JSON.stringify({ slot, id: t.targetId, data: t.last })}\n\n`); }
-      for (const [slot, m] of messages) if (wants(c, slot)) res.write(`event: messages\ndata: ${JSON.stringify({ slot, items: m.items })}\n\n`);
       for (const a of activity.slice(-60)) if (wants(c, a.slot)) res.write(`event: activity\ndata: ${JSON.stringify(a)}\n\n`);
       void scan();
       req.on('close', () => { clients.delete(c); idleSince = Date.now(); void scan(); });
@@ -551,6 +577,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
   function close(exit = true) {
     clearInterval(timer);
     stopMacBubbles();
+    stopWinTabs();
     for (const t of tabs.values()) t.watching = false;
     for (const c of clients) c.res.end();
     server.close();

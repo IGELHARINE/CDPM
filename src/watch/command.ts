@@ -30,7 +30,9 @@ export async function watchCommand(args: string[]): Promise<void> {
   const port = Number(flag('--port')) || WATCH_PORT;
   if (args.includes('--serve')) {
     // 서버 본체 (떨어진 프로세스에서 이 모양으로 불린다)
-    await startWatchServer(port);
+    const w = await startWatchServer(port);
+    // cdpm watch --stop 등으로 끝낼 때 정리하고 끝낸다 (탭 줄·권한 요청 읽기 도우미를 남기지 않게)
+    for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => w.close(true));
     return;
   }
   if (args.includes('--stop')) {
