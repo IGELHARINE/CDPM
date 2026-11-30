@@ -55,7 +55,7 @@ Restart Claude Code and ask for a slot, for example: *"Open slot 1 with a window
 | Driven by | raw CDP | Playwright | Puppeteer |
 | Messages between agents | built in | no | no |
 | Per-slot taskbar icons | Windows taskbar, macOS Dock | no | no |
-| Other browsers | Chrome only | Chromium, Firefox, WebKit | Chrome only |
+| Other browsers | Chrome by default; Brave, Edge, Chromium or Vivaldi per slot (mixed freely) | Chromium, Firefox, WebKit | Chrome only |
 
 The other two are good tools and the better choice if you need Firefox or WebKit (Playwright) or performance traces and DevTools panels (Chrome DevTools MCP). Their columns reflect their documentation as of October 2026.
 

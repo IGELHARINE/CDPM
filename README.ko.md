@@ -55,7 +55,7 @@ Claude Code를 다시 시작하고, 예를 들어 *"1번 슬롯 창으로 켜서
 | 조작 방식 | CDP 직접 | Playwright | Puppeteer |
 | 에이전트끼리 메시지 | 기본 제공 | 없음 | 없음 |
 | 슬롯별 작업표시줄 아이콘 | Windows 작업표시줄, macOS Dock | 없음 | 없음 |
-| 다른 브라우저 | Chrome만 | Chromium, Firefox, WebKit | Chrome만 |
+| 다른 브라우저 | 기본 Chrome, 슬롯마다 Brave·Edge·Chromium·Vivaldi (섞어 써도 됨) | Chromium, Firefox, WebKit | Chrome만 |
 
 두 도구 모두 좋은 도구입니다. Firefox·WebKit이 필요하면 Playwright MCP, 성능 기록이나 DevTools 패널이 필요하면 Chrome DevTools MCP가 더 맞습니다. 두 도구 칸은 2026년 10월 기준 각 문서를 바탕으로 정리했습니다.
 
