@@ -256,6 +256,9 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
           await castOff();
           t.casting = width;
           await conn.send('Page.startScreencast', { format: 'jpeg', quality: big ? 95 : 90, maxWidth: width, maxHeight: width, everyNthFrame: 1 }, 3000).catch(() => undefined);
+          // 크기가 바뀐 직후(처음 볼 때·크게 볼 때·칸 수를 바꿀 때) 바로 한 장 찍는다. 녹화 스트림은 화면이 바뀔 때만 그림을 줘서,
+          // 가만히 있는 페이지는 몇 초 동안 예전 작은 그림이 늘어나 흐리게 보였다
+          await shoot(big);
         }
         // 녹화 스트림은 화면이 바뀔 때만 그림을 준다. 가만히 있는 페이지, 다른 창에 가려진 창, 창 없이 켠 슬롯은
         // 한 장도 안 올 수 있어서(칸이 검게 남는다), 스트림이 조용하면 가끔 직접 한 장 찍는다. 같은 그림이면 보내지 않는다.
@@ -447,13 +450,6 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     const page = await CdpConnection.connect(`ws://127.0.0.1:${portOf(slot)}/devtools/page/${targetId}`, 5000);
     try {
       if (action === 'reload') { await page.send('Page.reload', {}, 5000); note({ at: new Date().toISOString(), slot, tab: id.replace(/[[\]]/g, ''), who: 'you', what: 'reload', title }); return 'Reloaded.'; }
-      if (action === 'back' || action === 'forward') {
-        const h = await page.send<{ currentIndex: number; entries: { id: number }[] }>('Page.getNavigationHistory', {}, 5000);
-        const e = h.entries[h.currentIndex + (action === 'back' ? -1 : 1)];
-        if (!e) return action === 'back' ? 'Nothing to go back to.' : 'Nothing to go forward to.';
-        await page.send('Page.navigateToHistoryEntry', { entryId: e.id }, 5000);
-        return action === 'back' ? 'Went back.' : 'Went forward.';
-      }
     } finally {
       page.close();
     }

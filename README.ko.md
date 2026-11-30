@@ -133,6 +133,8 @@ npm install -g cdpm-mcp@latest
 
 Claude에게는 "CDPM 업데이트해줘"라고 하면 됩니다.
 
+CDPM은 하루에 한 번 npm에 새 버전이 있는지 확인합니다 (`cdpm-mcp`의 버전 번호만 받고, 사용자·슬롯 정보는 보내지 않습니다). 새 버전이 있으면 Claude가 짧게 한 번 알려 주고(같은 버전은 하루에 한 번까지), `cdpm status`에도 나옵니다. 끄려면 `config.json`에 `"updateCheck": false` 또는 `CDPM_NO_UPDATE_CHECK=1`.
+
 ### 설치하면 자동으로 되는 것
 
 MCP 서버가 처음 켜질 때 한 번, 따로 설정하지 않아도 다음을 해 둡니다 (원래 파일은 `.before-cdpm`으로 백업):
@@ -309,7 +311,7 @@ Windows `%LOCALAPPDATA%\cdpm\`, macOS `~/Library/Application Support/cdpm/`, Lin
 ## CDPM이 하지 않는 것 / 막는 것
 
 - User-Agent·지문 변경, 기기 에뮬레이션, Chrome 패치를 하지 않습니다. 페이지 스크립트도 바꾸지 않습니다.
-- 실행 인자는 `--remote-debugging-port`, `--user-data-dir`, `--no-first-run`, `--no-default-browser-check`, `--window-name=N번`뿐입니다 (헤드리스 요청 시 `--headless`, 사용자가 프록시를 부탁했을 때만 `--proxy-server`와 `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` 추가). 헤드리스 Chrome은 User-Agent에 `HeadlessChrome`이 그대로 찍힙니다.
+- 실행 인자는 `--remote-debugging-port`, `--user-data-dir`, `--no-first-run`, `--no-default-browser-check`, `--window-name=N번`뿐입니다 (헤드리스 요청 시 `--headless --window-size=1920,1080`, 사용자가 프록시를 부탁했을 때만 `--proxy-server`와 `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` 추가). 헤드리스 Chrome은 User-Agent에 `HeadlessChrome`이 그대로 찍힙니다.
 - 창 크기·위치·상태, 뷰포트, 확대 비율을 바꾸지 않습니다. 페이지가 클릭 때문에 전체 화면이 되면 바로 해제합니다.
 - `Runtime.enable`을 쓰지 않고, 판단용 스크립트는 전부 isolated world에서 실행합니다.
 - 슬롯이 켜져 있는 동안 Chrome이 업데이트되면(Windows는 `chrome.exe`를 바꿔치기) 옛 버전 Chrome이 화면 프로세스를 띄우지 못해 새 탭이 빈 채로 멈춥니다. CDPM이 실행 중인 버전과 설치된 버전을 비교해서(슬롯에 붙을 때, 그리고 10초마다 파일 정보만 봐서 `chrome.exe`가 바뀌었을 때) 다르면 그 슬롯을 새 버전으로 다시 켜고 탭을 순서대로 다시 엽니다(로그인 유지, 프록시 슬롯은 알리기만).
@@ -326,7 +328,7 @@ Windows `%LOCALAPPDATA%\cdpm\`, macOS `~/Library/Application Support/cdpm/`, Lin
 
 ## 검증
 
-- 단위 테스트 86개, 통합 테스트 65개 (`npm test`, `npm run test:integration` — 테스트 포트 29222~로 진짜 Chrome 사용)
+- 단위 테스트 89개, 통합 테스트 65개 (`npm test`, `npm run test:integration` — 테스트 포트 29222~로 진짜 Chrome 사용)
 - 오래 켜 두기 시험 (`npm run test:long`, 약 20분): 화면을 계속 새로 그리는 SPA에서 반복마다 새 에이전트 이름으로 4,000회 → CDPM 서버 힙은 일정한 범위(26~39MB) 안에서만 오르내리고 계속 늘지 않음, 페이지는 요소 1,421개·JS 힙 0.8MB 그대로. 세션 3개가 한 슬롯을 600회씩 동시에 사용(탭 1,800개 열고 닫기, 중간에 슬롯 3번 재시작) → 세션마다 힙 약 20MB 그대로, 남은 잠금 파일·탭 없음.
 - 서브에이전트 15명이 슬롯 30개를 동시에 쓰는 실사용 테스트: 테스트 전후로 창 30개 위치·크기·상태, 탭 52개 뷰포트(`innerWidth×innerHeight`), 확대 비율이 모두 그대로임을 확인
 

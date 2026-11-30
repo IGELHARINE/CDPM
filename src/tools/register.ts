@@ -26,6 +26,7 @@ import {
 } from '../service.js';
 import { MAX_SLOT, MIN_SLOT, PORT_BASE, portOf } from '../slots.js';
 import { installedVersion, isOutdated, VERSION } from '../version.js';
+import { updateNote } from '../update-check.js';
 import { ago, decodeUrl, nowIso, pidAlive, secondsSince, shortUrl, sleep, truncate } from '../util.js';
 import { MESSAGE_NOTE, formatHeader, formatMessages, formatSlotStatus } from './format.js';
 import { fencePage, readAfter, type ReadMode } from './read.js';
@@ -375,7 +376,8 @@ export function registerTools(server: McpServer) {
       return part;
     }));
     const me = agent ?? DEFAULT_AGENT;
-    return textResult(`${parts.join('\n\n')}\n\n(your name: ${me})`);
+    const upd = updateNote();
+    return textResult(`${parts.join('\n\n')}\n\n(your name: ${me})${upd ? `\n${upd}` : ''}`);
   }));
 
   server.registerTool('browser_launch', {
@@ -483,6 +485,9 @@ export function registerTools(server: McpServer) {
       watchTipShown = true;
       msg += '\n[Tip, once] The user can observe these slots live on one page with `cdpm observe` (they can also move, reload or close tabs there). Mention it in one short line; don\'t open it unless they ask.';
     }
+    // 새 CDPM 버전이 있으면 한 번 알린다 (메인 에이전트가 부르는 도구에만 붙인다: 서브에이전트마다 되풀이하지 않게)
+    const upd = updateNote();
+    if (upd) msg += `\n${upd}`;
     if (anyLaunched && picked) {
       msg += targets.length === 1 ? '\nNo number given; picked the lowest free slot.' : '\nNo numbers given; picked free slots, lowest first.';
     }

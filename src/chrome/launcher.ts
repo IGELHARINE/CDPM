@@ -12,7 +12,7 @@ import { proxyArgs, type ProxySpec } from './proxy.js';
 const READY_TIMEOUT_MS = 30_000;
 
 export interface LaunchOptions {
-  /** 창 없이 실행. 인자는 `--headless` 하나만 더한다. */
+  /** 창 없이 실행. `--headless`와 창 크기(1920×1080)를 더한다. */
   headless?: boolean;
   /** 켜자마자 열 주소 (없으면 빈 탭) */
   url?: string;
@@ -36,7 +36,9 @@ export function chromeArgs(slot: number, opts: LaunchOptions = {}): string[] {
     // Google 계정 동기화를 끈다. 슬롯에서 구글에 로그인하면 계정의 테마가 내려와 슬롯 색을 덮고, 확장 프로그램(광고 차단 등)이
     // 따라 설치돼 페이지를 바꾼다. 사이트 로그인(쿠키)은 프로필에 그대로 남는다. config.json의 sync: true로 켠다.
     ...(config.sync === true ? [] : ['--disable-sync']),
-    ...(opts.headless ? ['--headless'] : []),
+    // 창 없는 Chrome의 기본 화면은 800×600이라 페이지가 작게 그려진다 (관제 화면에서 흐리게 보이고, 800×600 자체가 자동화 티가 난다).
+    // 흔한 데스크톱 화면 크기로 그린다. config.extraArgs에 --window-size를 주면 그것을 쓴다.
+    ...(opts.headless ? ['--headless', ...((config.extraArgs ?? []).some((a) => a.startsWith('--window-size')) ? [] : ['--window-size=1920,1080'])] : []),
     ...(config.extraArgs ?? []),
   ];
 }

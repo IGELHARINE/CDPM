@@ -172,6 +172,12 @@ async function main(argv: string[]) {
         const tabs = await syncTabs(slot).catch(() => null);
         console.log(formatSlotStatus(slot, rec, tabs) + '\n');
       }
+      {
+        const u = await import('./update-check.js');
+        await u.checkNowForCli();
+        const line = u.updateLineForHuman();
+        if (line) console.log(line);
+      }
       break;
     }
     case 'statusline': {

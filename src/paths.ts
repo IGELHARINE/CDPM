@@ -31,6 +31,8 @@ export interface CdpmConfig {
   slotTheme?: boolean;
   /** true면 슬롯 Chrome에서도 Google 계정 동기화를 켜 둔다 (기본: 끔) */
   sync?: boolean;
+  /** false면 새 CDPM 버전 확인(하루 한 번, npm에서 버전 번호만)을 하지 않는다 (기본: 확인) */
+  updateCheck?: boolean;
 }
 
 export function readConfig(): CdpmConfig {

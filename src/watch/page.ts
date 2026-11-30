@@ -89,8 +89,11 @@ button { font: inherit; color: inherit; }
 .shot { position: relative; aspect-ratio: 16 / 9; background: var(--shot); display: flex; align-items: center; justify-content: center; color: var(--muted); }
 /* 창 모양이 칸과 비슷하면 칸을 꽉 채운다 (조금 넘치는 쪽이 잘린다). 많이 다르면(.fit: 세로로 긴 창 등) 잘라 키우지 않고
    전체를 제 비율대로 넣는다: 남는 자리는 검은색이 아니라 칸 바탕색이다. 크게 볼 때는 늘 전체를 보여 준다 */
-.shot img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; pointer-events: none; }
-.shot img.fit { object-fit: contain; object-position: center; }
+/* 가로는 늘 칸 폭에 딱 맞춘다: 꽉 채우려고 키우면 양옆이 잘리고 흐려진다. 칸보다 긴 페이지는 아래쪽만 잘린다 */
+.shot { overflow: hidden; }
+.shot img { width: 100%; height: auto; align-self: flex-start; display: block; pointer-events: none; }
+/* 세로로 아주 긴 그림(인쇄 미리보기 등)은 통째로 보이게 줄인다 */
+.shot img.fit { width: 100%; height: 100%; object-fit: contain; object-position: center; align-self: center; }
 /* 크게 볼 때도 작을 때와 같은 고정 비율(16:9)로 둔다. 페이지 비율대로 늘어나 길쭉해지지 않게, 폭만 넓어진다 */
 /* 오른쪽 좁은 세로 줄: 맨 위 밝은·어두운 테마, 그 아래 한 줄 칸 수 1~10 (메시지 칸은 없앴다) */
 #side { width: 44px; flex: none; border-left: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 10px 0; background: var(--side); }
@@ -317,7 +320,7 @@ function connect() {
   };
 }
 // 그림이 들어올 때마다 그 창의 모양을 보고 채울지(비슷함) 전체를 넣을지(많이 다름) 정한다
-$('view').addEventListener('load', (e) => { const i = e.target; if (i.tagName !== 'IMG' || !i.naturalHeight) return; const r = i.naturalWidth / i.naturalHeight / (16 / 9); i.classList.toggle('fit', r < 0.85 || r > 1.18); }, true);
+$('view').addEventListener('load', (e) => { const i = e.target; if (i.tagName !== 'IMG' || !i.naturalHeight) return; const r = i.naturalWidth / i.naturalHeight / (16 / 9); i.classList.toggle('fit', r < 0.85); }, true);
 // 2초마다 칸 머리의 작은 글(누가 언제 조작했는지)만 새로 쓴다
 setInterval(() => {
   for (const s of slots) for (const t of s.tabs) { const k = s.no + ':' + t.targetId, el = document.querySelector('.cell[data-k="' + k + '"]'); if (el) { el.querySelector('.m').innerHTML = meta(k, t); el.classList.toggle('live', !!liveNow(t)); } }
@@ -438,7 +441,7 @@ $('view').addEventListener('contextmenu', (e) => {
   const k = el.dataset.k, no = Number(k.split(':')[0]), id = k.slice(k.indexOf(':') + 1), s = slots.find((x) => x.no === no), t = s.tabs.find((x) => x.targetId === id);
   const others = slots.filter((x) => x.no !== no && x.running);
   openMenu('<div class="h">slot ' + no + ' · ' + esc(t.id || '') + ' · ' + esc(t.title || t.url) + '</div>'
-    + (s.headless ? '' : '<button data-a="front">Bring to front in its window</button>') + '<button data-a="reload">Reload</button><button data-a="back">Back</button><button data-a="copy">Copy URL</button>'
+    + (s.headless ? '' : '<button data-a="front">Bring to front in its window</button>') + '<button data-a="reload">Reload</button><button data-a="copy">Copy URL</button>'
     // 슬롯으로 보내는 동작은 종류마다 한 줄뿐이다. 슬롯이 몇 개 없으면 그 줄에 번호를 바로 늘어놓고,
     // 많으면 줄을 눌렀을 때 번호 고르는 판이 따로 뜬다 (슬롯이 99개여도 이 메뉴는 세 줄 그대로다).
     + (others.length ? '<hr>' + SEND.map(([a, label]) => others.length <= 6 ? '<div class="row"><span>' + label + '</span><div class="chips">' + chips(a, label, others) + '</div></div>' : '<button data-a="pick" data-k="' + a + '">' + label + '<span class="more">›</span></button>').join('') : '')

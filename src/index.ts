@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 // stdio MCP 서버 시작점.
+import { startUpdateCheck } from './update-check.js';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { pathToFileURL } from 'node:url';
@@ -31,6 +32,7 @@ export async function startServer() {
   startTaskbarWatcher(verifySlotPid);
   startSlotWatcher();
   startSweeper();
+  startUpdateCheck();
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
