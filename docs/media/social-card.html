@@ -132,9 +132,16 @@ const sets = [
 sets.push([[1, T.obs, '127.0.0.1:14900', 'observer.png'], [3, T.scan, 'browserscan.net/bot-detection', 'browserscan.png'], [4, T.human, 'deviceandbrowserinfo.com', 'deviceandbrowserinfo.png'], [2, T.seat, 'tickets.example/booking/seat', null, page.seat]]);
 const qs = new URLSearchParams(location.search);
 const set = sets[qs.has('set') ? Number(qs.get('set')) : 3];
-set.forEach(([s, t, u, im, html], i) => chrome({ x: X0 + i * AW * .13, y: TOP + i * AH * .11, w: AW * .6, h: AH * .62, slot: s, tabs: t, url: u, img: im, html, z: (i + 1) * 10 }));
-// 클라우드플레어 가입 페이지 (실제 캡처): "사람인지 확인" 통과. 다른 슬롯 창과 같은 크기로, 맨 앞 예매 창 바로 뒤에
-chrome({ x: X0, y: TOP + AH - AH * .6, w: AW * .6, h: AH * .6, slot: 5, tabs: [['Cloudflare | Sign up', '#f38020'], ['Cloudflare Dashboard', '#f38020']], url: 'dash.cloudflare.com/sign-up', img: 'cloudflare-signup.png', z: 35 });
+const mode = qs.get('mode') || 'A';
+const CF = [5, [['Cloudflare | Sign up', '#f38020'], ['Cloudflare Dashboard', '#f38020']], 'dash.cloudflare.com/sign-up', 'cloudflare-signup.png'];
+const list = mode === 'A' ? [...set, CF] : [...set.slice(0, 3), CF, set[3]];
+const n = list.length, ww = AW * .58, hh = AH * .6;
+const stepX = (AW - ww) / (n - 1), stepY = (AH - hh) / (n - 1);
+list.forEach(([s, t, u, im, html], i) => {
+  let x = X0 + i * stepX, y = TOP + i * stepY;
+  if (mode === 'C' && i === n - 1) { x += 34; y += 26; }
+  chrome({ x, y, w: ww, h: hh, slot: s, tabs: t, url: u, img: im, html, z: (i + 1) * 10 });
+});
 
 // 작업표시줄 (윈도우 11)
 const ico = {
