@@ -1,41 +1,47 @@
-<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<title>CDPM bot-detection tests</title>
-<style>
-  html, body { margin: 0; background: #0b0f17; }
-  #card { width: 1280px; box-sizing: border-box; padding: 40px 44px 44px; background: radial-gradient(1100px 560px at 88% 0%, #1b2740 0%, #0b0f17 62%); color: #e8ecf3; font-family: "Segoe UI", "Inter", system-ui, sans-serif; }
-  h1 { margin: 0; font-size: 34px; letter-spacing: -0.5px; }
-  h1 span { color: #7aa2ff; }
-  .sub { margin: 8px 0 26px; color: #9aa5ba; font-size: 16px; }
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
-  .t { background: #151b27; border: 1px solid #263048; border-radius: 12px; overflow: hidden; box-shadow: 0 8px 22px rgba(0,0,0,.35); }
-  .shot { height: 250px; overflow: hidden; background: #fff; }
-  .shot img { width: 100%; display: block; }
-  .cap { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; }
-  .name { font-weight: 700; font-size: 15px; }
-  .ok { font-size: 13px; font-weight: 700; color: #4ade80; background: rgba(74,222,128,.12); border: 1px solid rgba(74,222,128,.35); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
-  .shot.txt { box-sizing: border-box; background: #0f1420; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 22px; color: #c9d3e6; }
-  .shot.txt b { display: block; color: #fff; font-size: 17px; margin-bottom: 12px; }
-  .shot.txt span { display: block; font-size: 13px; color: #8792a8; }
-  .shot.txt i { display: block; font-style: normal; font-size: 22px; font-weight: 700; color: #4ade80; margin-bottom: 12px; }
-  .foot { margin-top: 22px; color: #8792a8; font-size: 14px; }
-</style>
-</head>
-<body>
-<div id="card">
-  <h1>CDP<span>M</span> vs. bot detection</h1>
-  <div class="sub">Windowed slot · Chrome 158 on macOS · driven by CDPM over CDP · tested 2026-11-30</div>
-  <div class="grid">
-    <div class="t"><div class="shot txt"><div><b>Fingerprint Pro</b><span>Bot</span><i>Not detected</i><span>Browser tampering</span><i>Not detected</i></div><div><b>CreepJS</b><span>Headless</span><i>0%</i><span>Stealth</span><i>0%</i></div></div><div class="cap"><span class="name">Fingerprint Pro · CreepJS</span><span class="ok">Not detected</span></div></div>
-    <div class="t"><div class="shot"><img src="bot-tests/sannysoft.png"></div><div class="cap"><span class="name">bot.sannysoft.com</span><span class="ok">All checks passed</span></div></div>
-    <div class="t"><div class="shot"><img src="bot-tests/rebrowser.png"></div><div class="cap"><span class="name">rebrowser bot-detector</span><span class="ok">17 green · 0 red</span></div></div>
-    <div class="t"><div class="shot"><img src="bot-tests/browserscan.png"></div><div class="cap"><span class="name">BrowserScan</span><span class="ok">Normal</span></div></div>
-    <div class="t"><div class="shot"><img src="bot-tests/deviceandbrowserinfo.png"></div><div class="cap"><span class="name">deviceandbrowserinfo</span><span class="ok">You are human</span></div></div>
-    <div class="t"><div class="shot" style="background:#fafafa;display:grid;place-items:center;padding:0 10px"><div style="width:100%"><div style="font:600 15px -apple-system,sans-serif;color:#111;margin:0 0 6px 6px">Cloudflare · Sign up</div><img src="bot-tests/cloudflare-turnstile.png"></div></div><div class="cap"><span class="name">Cloudflare Turnstile</span><span class="ok">Success</span></div></div>
-  </div>
-  <div class="foot">Also: Cloudflare challenge (scrapingcourse) passed without a click; a major Korean ticket-booking site loads normally. Full results in docs/bot-detection.md.</div>
-</div>
-</body>
-</html>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>CDPM bot-detection results</title><!-- 봇 탐지 결과 이미지 원본 (기본: 밝은 카드 디자인 d=2). 1280x720, 배율 2로 캡처 --><style>
+html,body{margin:0;background:#000}*{box-sizing:border-box}
+.c{width:1280px;height:720px;position:relative;overflow:hidden;font-family:-apple-system,"SF Pro Display","Segoe UI",Inter,system-ui,sans-serif;color:#e8ecf3}
+.k{font-family:"SF Mono",Menlo,monospace}
+.chk{width:22px;height:22px;border-radius:50%;background:#16a34a;display:grid;place-items:center;flex:none}
+.chk svg{width:12px;height:12px}
+</style></head><body><div class="c" id="c"></div><script>
+const d = new URLSearchParams(location.search).get('d') || '2';
+const R = [
+  ['Cloudflare Turnstile','Cloudflare sign-up page','Success'],
+  ['Cloudflare challenge','Managed challenge page','Passed'],
+  ['Fingerprint Pro','Bot detection, tampering','Not detected'],
+  ['BrowserScan','WebDriver, UA, CDP, navigator','Normal'],
+  ['deviceandbrowserinfo','CDP and automation checks','Human'],
+  ['rebrowser bot-detector','Runtime.enable leak and 16 more','0 flagged'],
+  ['bot.sannysoft.com','Intoli + fingerprint tests','20 / 20'],
+  ['CreepJS','Headless and stealth score','0%'],
+];
+const tick = '<svg viewBox="0 0 12 12"><path d="M2.5 6.3l2.3 2.3 4.7-5" stroke="#fff" stroke-width="1.9" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const c = document.getElementById('c');
+if (d === '1') { // 다크 스코어카드
+  c.style.background = 'radial-gradient(900px 600px at 85% -10%, #1b2a4a 0%, #0a0d14 60%)';
+  c.innerHTML = `<div style="position:absolute;left:72px;top:64px;width:420px">
+    <div class="k" style="font-size:13px;color:#7aa2ff;letter-spacing:2px">CDPM · BOT DETECTION</div>
+    <div style="font-size:54px;font-weight:800;letter-spacing:-2px;line-height:1.02;margin:16px 0 18px">Passes<br>8 of 8 checks</div>
+    <div style="font-size:17px;line-height:1.6;color:#aab3c5">A windowed slot driven by CDPM over plain CDP. No webdriver flag, no Runtime.enable, no stealth patches.</div>
+    <div class="k" style="margin-top:28px;font-size:13px;color:#6b7488">Chrome 158 · macOS · 2026-11-30</div></div>
+    <div style="position:absolute;right:64px;top:56px;width:640px;border:1px solid #232a3a;border-radius:18px;background:rgba(17,21,31,.8);overflow:hidden">
+    ${R.map(([n,w,r],i)=>`<div style="display:flex;align-items:center;gap:16px;padding:0 22px;height:75px;${i?'border-top:1px solid #1d2331':''}"><div class="chk">${tick}</div><div style="flex:1"><div style="font-size:18px;font-weight:650">${n}</div><div style="font-size:13.5px;color:#7d869a;margin-top:3px">${w}</div></div><div style="font-size:15px;font-weight:700;color:#4ade80;background:rgba(74,222,128,.1);border:1px solid rgba(74,222,128,.28);border-radius:999px;padding:5px 14px">${r}</div></div>`).join('')}</div>`;
+}
+if (d === '2') { // 밝은 표 (애플 느낌)
+  c.style.background = '#f5f5f7'; c.style.color = '#1d1d1f';
+  c.innerHTML = `<div style="text-align:center;padding-top:58px"><div style="font-size:15px;color:#6e6e73;font-weight:600">CDPM · Bot detection, windowed slot</div><div style="font-size:50px;font-weight:700;letter-spacing:-1.5px;margin-top:8px">Looks like a regular Chrome.</div></div>
+    <div style="position:absolute;left:90px;right:90px;top:200px;display:grid;grid-template-columns:repeat(4,1fr);gap:16px">
+    ${R.map(([n,w,r])=>`<div style="background:#fff;border-radius:18px;padding:22px 20px;box-shadow:0 1px 2px rgba(0,0,0,.04),0 8px 24px rgba(0,0,0,.05)"><div class="chk" style="width:28px;height:28px">${tick}</div><div style="font-size:30px;font-weight:700;letter-spacing:-.5px;margin:16px 0 4px;color:#15803d">${r}</div><div style="font-size:16px;font-weight:600">${n}</div><div style="font-size:13px;color:#86868b;margin-top:4px">${w}</div></div>`).join('')}</div>
+    <div style="position:absolute;bottom:40px;width:100%;text-align:center;font-size:13px;color:#86868b">Chrome 158 · macOS · tested 2026-11-30 · no webdriver flag, no Runtime.enable, no stealth patches</div>`;
+}
+if (d === '3') { // 대표 캡처 하나 + 목록
+  c.style.background = 'linear-gradient(135deg,#0b1020,#111827)';
+  c.innerHTML = `<div style="position:absolute;left:64px;top:60px;font-size:40px;font-weight:800;letter-spacing:-1.2px">Real Chrome. Passes the checks.</div>
+    <div style="position:absolute;left:64px;top:116px;font-size:16px;color:#8b93a7">Windowed CDPM slot · Chrome 158 · 2026-11-30</div>
+    <div style="position:absolute;left:64px;top:176px;width:560px;border-radius:14px;overflow:hidden;box-shadow:0 30px 60px rgba(0,0,0,.45);background:#fafafa">
+      <div style="height:34px;background:#2a2f3a;display:flex;align-items:center;gap:7px;padding:0 12px"><i style="width:11px;height:11px;border-radius:50%;background:#ff5f57"></i><i style="width:11px;height:11px;border-radius:50%;background:#febc2e"></i><i style="width:11px;height:11px;border-radius:50%;background:#28c840"></i><span class="k" style="margin-left:14px;font-size:12px;color:#aab">dash.cloudflare.com/sign-up</span></div>
+      <img src="cf-signup.png" style="width:100%;display:block"></div>
+    <div style="position:absolute;right:64px;top:176px;width:520px">${R.map(([n,w,r])=>`<div style="display:flex;align-items:center;gap:14px;height:56px;border-bottom:1px solid #1f2533"><div class="chk">${tick}</div><div style="flex:1;font-size:17px;font-weight:600">${n}</div><div style="font-size:15px;color:#4ade80;font-weight:700">${r}</div></div>`).join('')}</div>`;
+}
+</script></body></html>

@@ -12,9 +12,9 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 ## 시연
 
-헤드리스 슬롯 11~19번에 서브에이전트 9개. 11~18번은 각자 GitHub 저장소 페이지를 읽어 `slot_send`로 19번에 숫자를 보내고, 19번은 `slot_inbox`로 기다렸다가 비교표를 만들어 엽니다. 실제 실행을 CDP로 녹화했고, 걸린 시간은 약 45초입니다.
+헤드리스 슬롯 2~6번에 Claude Code 서브에이전트 5개를 하나씩 맡겼습니다: 날씨 지도, three.js 3D 예제, 뉴스, 지도, GitHub 인기 저장소. 옵저버 한 페이지에서 모든 슬롯을 실시간으로 보고, 칸마다 에이전트의 마지막 동작이 나옵니다. 실제 실행 화면입니다 (다섯 개 모두 2분 31초 만에 끝남).
 
-![슬롯 9개가 동시에 일하는 모습](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.gif)
+![슬롯 5개가 동시에 일하는 모습을 옵저버로 보기](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261130e)
 
 ## 옵저버(관제 화면)
 
@@ -26,7 +26,7 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 국내 대형 티켓 예매 사이트, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile, Cloudflare 챌린지 (2026-11-30, Chrome 158). 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
 
-![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130c)
+![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130e)
 
 ## 무엇이 다른가
 

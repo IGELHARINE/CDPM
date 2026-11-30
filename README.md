@@ -12,9 +12,9 @@ It grew out of running several Claude agents against logged-in web apps at once,
 
 ## Demo
 
-Nine subagents on slots 11-19 (headless). Slots 11-18 each read a GitHub repository page and send the numbers to slot 19 with `slot_send`; slot 19 waits on `slot_inbox`, writes a comparison table and opens it. Recorded over CDP from a real run: about 45 seconds of wall time, one frame per pass over the nine slots.
+Five Claude Code subagents on headless slots 2-6, one per slot: a weather map, three.js 3D demos, news, maps and GitHub trending. The Observer shows every slot live on one page, with each agent's last action on its tile. Screenshot from a real run (all five finished in 2 min 31 s).
 
-![Nine slots working in parallel](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.gif)
+![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261130e)
 
 ## Observer
 
@@ -26,7 +26,7 @@ Nine subagents on slots 11-19 (headless). Slots 11-18 each read a GitHub reposit
 
 Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
 
-![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130c)
+![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130e)
 
 ## What is different
 
