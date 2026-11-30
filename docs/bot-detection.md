@@ -2,7 +2,7 @@
 
 [한국어](#한국어)
 
-![CDPM vs. bot detection](media/bot-tests.png)
+![CDPM vs. bot detection](media/bot-tests.png?v=20261130f)
 
 **Setup.** 2026-11-30, macOS, Google Chrome 158 in a windowed (headful) slot, one residential IP. CDPM 0.1.25 drove the slots over its MCP tools (`browser_navigate`, `browser_text`, `browser_screenshot`). Each page was opened in a fresh tab, given about 12 seconds, then read. No extensions, no user-agent or fingerprint changes, no stealth patches: CDPM starts plain Chrome without `--enable-automation`, sends input with `Input.dispatch*Event`, never calls `Runtime.enable`, and runs its own scripts in an isolated world.
 

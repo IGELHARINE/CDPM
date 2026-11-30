@@ -2,6 +2,7 @@
 //   cdpm observe              켜져 있는 슬롯 전부
 //   cdpm observe 1 2          1번·2번 슬롯만
 //   cdpm observe 1 2 --cols 4 한 줄에 4칸
+//   cdpm observe --interval 5 화면을 5초마다 받기 (0.25·0.5·1·2·5·10·30, 기본 1)
 //   cdpm observe --stop       관제 서버 끄기
 // 서버는 따로 떨어진 프로세스로 띄우고 이 명령은 주소만 알려 주고 끝난다 (에이전트가 실행해도 기다리지 않게).
 // 이미 떠 있으면 다시 띄우지 않고 그 주소를 연다. 아무도 안 보면 10분 뒤 서버가 스스로 끝난다.
@@ -47,7 +48,7 @@ export async function watchCommand(args: string[]): Promise<void> {
     return;
   }
   // --cols 4, --port 14990 처럼 값을 받는 옵션의 값은 슬롯 번호로 보지 않는다
-  const valued = new Set(['--cols', '--port']);
+  const valued = new Set(['--cols', '--port', '--interval']);
   const slots = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? '')).map(Number).filter(isValidSlot);
   if (!(await alive(port))) {
     spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), 'observe', '--serve', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -58,6 +59,8 @@ export async function watchCommand(args: string[]): Promise<void> {
   const q = new URLSearchParams();
   if (slots.length) q.set('slots', [...new Set(slots)].join(','));
   if (Number(flag('--cols'))) q.set('cols', String(Number(flag('--cols'))));
+  // --interval 5: 화면을 5초마다 받는다 (0.25·0.5·1·2·5·10·30초 중에서)
+  if (Number(flag('--interval'))) q.set('every', String(Number(flag('--interval'))));
   const url = `http://127.0.0.1:${port}/${q.size ? `?${q}` : ''}`;
   if (!args.includes('--no-open')) openInBrowser(url);
   console.log(`관제 화면: ${url}${slots.length ? ` (${slots.join('·')}번 슬롯)` : ' (켜져 있는 슬롯 전부)'}`);

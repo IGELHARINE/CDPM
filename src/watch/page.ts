@@ -30,8 +30,17 @@ button { font: inherit; color: inherit; }
 /* 묶음 = 왼쪽 여백(슬롯 숫자) + 칸들. 여백 폭은 모든 묶음이 같아야 칸 크기가 같아진다 (--gw: 가장 넓은 숫자의 폭) */
 .group { --c: #888; display: grid; grid-template-columns: var(--gw, 30px) minmax(0, 1fr); gap: 14px; margin-bottom: 22px; border-radius: 10px; outline: 2px dashed transparent; outline-offset: 5px; min-height: 44px; }
 /* 끌어다 놓을 때: 묶음 전체를 칠하지 않고, 탭이 놓일 자리(그 슬롯 칸들의 맨 끝)에만 미리보기 칸을 보여 준다 */
-.cell.ghost { pointer-events: none; opacity: .6; border: 2px dashed var(--c); box-shadow: none; animation: none; }
-.cell.ghost .shot { filter: saturate(.6); }
+.cell.ghost { pointer-events: none; border: 2px dashed var(--c); background: var(--panel); box-shadow: none; animation: none; }
+.cell.ghost .head { color: var(--c); font-weight: 600; }
+.cell.ghost .head .x, .cell.ghost .head .star { display: none; }
+.cell.ghost .shot { opacity: .45; }
+/* 끌기 중 아래에 올라오는 슬롯 막대: 켜져 있고 옵저버로 보고 있는 슬롯만 */
+#dock { position: fixed; left: 0; right: 44px; bottom: 0; height: 84px; transform: translateY(100%); transition: transform .16s; z-index: 65; display: flex; align-items: center; justify-content: center; gap: 14px; background: var(--side); border-top: 1px solid var(--line); box-shadow: 0 -10px 30px rgba(0,0,0,.25); }
+#dock.on { transform: none; }
+#dock .slot { display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 14px; border-radius: 10px; font-size: 10px; color: var(--muted); border: 2px solid transparent; }
+#dock .slot svg { height: 34px; width: auto; display: block; filter: drop-shadow(0 1px 1.5px var(--numShadow)); }
+#dock .slot.from { opacity: .3; }
+#dock .slot.over { border-color: var(--c); background: color-mix(in srgb, var(--c) 22%, transparent); color: var(--ink); }
 .cell.ghost.landing { opacity: .4; }
 .empty.hide { display: none; }
 /* 탭을 멈추게 하는 것(알림창·권한 요청)은 칸 화면 아래쪽에 떠 있다고만 보여 준다 */
@@ -103,6 +112,8 @@ button { font: inherit; color: inherit; }
 #side #theme { display: inline-flex; align-items: center; justify-content: center; color: var(--ink); margin-bottom: 8px; }
 #side #theme svg { width: 15px; height: 15px; display: block; }
 #side .opts { display: flex; flex-direction: column; gap: 2px; }
+#side .every { margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--line); }
+#side .every button { padding: 3px 0; width: 32px; font-size: 11px; }
 #empty { padding: 60px 16px; text-align: center; color: var(--muted); }
 #menu { position: fixed; z-index: 60; min-width: 230px; max-width: 340px; padding: 5px; border-radius: 8px; background: var(--pop); border: 1px solid var(--popLine); box-shadow: 0 18px 50px rgba(0,0,0,.55); display: none; }
 #menu.on { display: block; }
@@ -158,6 +169,8 @@ let slots = [], frames = new Map(), clientId = '', reviving = false, lastSkip = 
 let pick = new Set((q.get('slots') || '').split(',').map(Number).filter(Boolean));   // 비어 있으면 전부
 const remember = (k, v) => { try { localStorage.setItem('cdpm-watch-' + k, v); } catch {} };
 const recall = (k) => { try { return localStorage.getItem('cdpm-watch-' + k); } catch { return null; } };
+const EVERY = [250, 500, 1000, 2000, 5000, 10000, 30000];
+let every = [Math.round(Number(q.get('every')) * 1000), Number(recall('every'))].find((x) => EVERY.includes(x)) || 1000;
 let cols = Number(q.get('cols')) || Number(recall('cols')) || 4, drag = null, fresh = new Set(), known = null, big = null;
 // 접어 둔 슬롯 (숫자만 남고 칸은 숨는다. 접어 둔 동안은 그 슬롯의 화면을 받지 않는다)
 // 관제를 끈 슬롯 (이 브라우저에 기억)
@@ -262,6 +275,7 @@ function render() {
   const gw = Math.max(44, Math.round((digits * 12 + (digits - 1) * 3.5) / 20 * 44));
   $('view').innerHTML = L.map((s) => '<div class="group ' + (isMuted(s.no) ? 'muted ' : '') + (s.running ? '' : 'off') + '" data-s="' + s.no + '" style="--c:' + s.color + ';--gw:' + gw + 'px">' + ghead(s) + '<div class="grid" style="--n:' + n + '">' + (isMuted(s.no) ? '<div class="muted-note">Observer is off for this slot. Right-click the number to turn it back on.</div>' : (order(s).map((x) => cell(s, x.t, x.i)).join('') + (s.bubbles || []).map((b) => bubbleCell(s, b)).join('')) || '<div class="empty">' + (s.running ? 'No tabs. Drop a tab here to move it to this slot.' : 'Slot is off.') + '</div>') + '</div></div>').join('') || '<div id="empty">No slots to show. Launch a slot and it appears here.</div>';
   document.querySelectorAll('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === cols));
+  document.querySelectorAll('[data-e]').forEach((b) => b.classList.toggle('on', Number(b.dataset.e) === every));
   fresh.clear();
   if (measure()) tell();   // 칸 수나 보는 슬롯이 바뀌어 칸 크기가 달라졌으면 알린다
 }
@@ -274,7 +288,7 @@ function measure() {
   if (Math.abs(w - tileW) < 40 && Math.abs(bw - viewW) < 40) return false;
   tileW = w; viewW = bw; return true;
 }
-const tell = () => { measure(); return clientId && api('/api/view', { id: clientId, slots: [...pick], skip: skipList(), focus: big, idle: document.hidden, w: tileW, bw: viewW }); };
+const tell = () => { measure(); return clientId && api('/api/view', { id: clientId, slots: [...pick], skip: skipList(), focus: big, idle: document.hidden, w: tileW, bw: viewW, every }); };
 let resizeTimer; addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (measure()) tell(); }, 300); });
 // 관제 화면이 다른 탭·창 뒤로 가려지면 화면 받기를 쉬게 한다 (안 보는 동안 Chrome에 일을 시키지 않는다)
 document.addEventListener('visibilitychange', () => tell());
@@ -331,6 +345,9 @@ setInterval(() => {
 $('side').onclick = (e) => {
   const c = e.target.closest('[data-c]');
   if (c) { cols = Number(c.dataset.c); remember('cols', String(cols)); render(); }
+  // 화면 받는 간격: 길게 하면 Chrome·관제 서버가 덜 바쁘다 (크게 보는 칸은 그대로 빠르게)
+  const ev = e.target.closest('[data-e]');
+  if (ev) { every = Number(ev.dataset.e); remember('every', String(every)); tell(); render(); }
   if (e.target.closest('#theme')) { const light = !document.body.classList.contains('light'); document.body.classList.toggle('light', light); remember('theme', light ? 'light' : 'dark'); }
 };
 document.body.classList.toggle('light', recall('theme') === 'light');
@@ -378,13 +395,22 @@ async function move(k, to) {
   } finally { el?.classList.remove('busy'); }
 }
 
-$('view').addEventListener('dragstart', (e) => { const t = e.target.closest('.cell'); if (!t) return; drag = t.dataset.k; t.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', drag); });
+$('view').addEventListener('dragstart', (e) => { const t = e.target.closest('.cell'); if (!t) return; drag = t.dataset.k; t.classList.add('dragging'); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', drag); openDock(); });
+// 아래 슬롯 막대: 켜져 있고 이 관제 화면에서 보고 있는(옵저버를 끄지 않은) 슬롯만. 끈 슬롯·옵저버를 끈 슬롯은 안 나온다
+function openDock() {
+  const from = Number(drag.split(':')[0]);
+  const list = shown().filter((s) => s.running);
+  $('dock').innerHTML = list.map((s) => '<div class="slot ' + (s.no === from ? 'from' : '') + '" data-s="' + s.no + '" style="--c:' + s.color + '"><span style="color:' + s.color + '">' + seg(s.no) + '</span><span class="lbl">' + (s.no === from ? 'from' : '') + '</span></div>').join('');
+  $('dock').classList.toggle('on', list.length > 1);
+}
+function closeDock() { $('dock').classList.remove('on'); }
 // 놓일 자리 미리보기: 끌고 있는 칸을 본뜬 반투명 칸을 받을 슬롯 칸들의 맨 끝에 하나만 둔다
 let ghostAt = null, laterRender = false;
 const afterDrag = () => { if (laterRender) { laterRender = false; render(); } };
 function clearGhost() {
   document.querySelectorAll('.cell.ghost:not(.landing)').forEach((el) => el.remove());
   document.querySelectorAll('.empty.hide').forEach((el) => el.classList.remove('hide'));
+  document.querySelectorAll('#dock .slot.over').forEach((el) => { el.classList.remove('over'); el.querySelector('.lbl').textContent = ''; });
   ghostAt = null;
 }
 function showGhost(z) {
@@ -396,28 +422,40 @@ function showGhost(z) {
   g.className = 'cell ghost';
   g.removeAttribute('data-k'); g.removeAttribute('draggable');
   g.style.setProperty('--c', getComputedStyle(z).getPropertyValue('--c'));
+  // 머리: "+ 제목 · slot N" (어느 슬롯에 무엇이 생기는지)
+  const no = Number(z.dataset.s), head = g.querySelector('.head b'); if (head) head.textContent = 'slot ' + no;
+  const d = $('dock').querySelector('.slot[data-s="' + no + '"]'); if (d) { d.classList.add('over'); d.querySelector('.lbl').textContent = 'drop'; }
   grid.querySelector('.empty')?.classList.add('hide');
   grid.append(g);
   ghostAt = z;
 }
-addEventListener('dragend', () => { drag = null; clearGhost(); document.querySelectorAll('.dragging').forEach((el) => el.classList.remove('dragging')); afterDrag(); });
+addEventListener('dragend', () => { drag = null; closeDock(); clearGhost(); document.querySelectorAll('.dragging').forEach((el) => el.classList.remove('dragging')); afterDrag(); });
 // 관제 화면 밖에 놓거나 다른 것을 놓아도 끌던 상태를 지운다
-addEventListener('drop', () => { if (drag) setTimeout(() => { drag = null; clearGhost(); afterDrag(); }, 0); });
-for (const root of [$('view')]) {
+addEventListener('drop', () => { if (drag) setTimeout(() => { drag = null; closeDock(); clearGhost(); afterDrag(); }, 0); });
+const zoneOf = (e) => {
+  const d = e.target.closest?.('#dock .slot'); if (d) return document.querySelector('#view .group[data-s="' + d.dataset.s + '"]') || d;
+  const g = e.target.closest?.('.group'); if (g) return g;
+  if (e.target.closest?.('#view, #dock')) return ghostAt;   // 틈: 바로 전 목표 유지
+  return null;
+};
+const slotOfZone = (z) => Number(z?.dataset.s);
+for (const root of [$('view'), $('dock')]) {
   root.addEventListener('dragover', (e) => {
     if (!drag) return;
-    const z = e.target.closest('.group');
-    if (!z || Number(z.dataset.s) === Number(drag.split(':')[0]) || z.classList.contains('off')) return clearGhost();
+    const z = zoneOf(e), no = slotOfZone(z);
+    if (!z || no === Number(drag.split(':')[0]) || z.classList.contains('off')) return clearGhost();
     e.preventDefault();
-    showGhost(z);
+    if (z.classList.contains('group')) showGhost(z);
+    else if (ghostAt !== z) { clearGhost(); z.classList.add('over'); z.querySelector('.lbl').textContent = 'drop'; ghostAt = z; }   // 화면에 없는(접힌) 슬롯: 막대 번호만 표시
   });
   root.addEventListener('drop', async (e) => {
-    const z = e.target.closest('.group'); if (!z || !drag || !e.dataTransfer?.types.includes('text/plain') || e.dataTransfer.getData('text/plain') !== drag) return;
+    const z = zoneOf(e); if (!z || !drag || !e.dataTransfer?.types.includes('text/plain') || e.dataTransfer.getData('text/plain') !== drag) return;
+    const no = slotOfZone(z); if (!no || no === Number(drag.split(':')[0])) return;
     e.preventDefault();
-    const k = drag; drag = null;
+    const k = drag; drag = null; closeDock();
     // 옮기는 동안 미리보기 칸을 그 자리에 남겨 둔다 (진짜 칸이 생기면 지운다)
-    const g = z.querySelector('.cell.ghost'); g?.classList.add('landing'); ghostAt = null;
-    try { await move(k, Number(z.dataset.s)); } finally { g?.remove(); document.querySelectorAll('.empty.hide').forEach((el) => el.classList.remove('hide')); afterDrag(); }
+    const g = document.querySelector('#view .group[data-s="' + no + '"] .cell.ghost'); g?.classList.add('landing'); ghostAt = null;
+    try { await move(k, no); } finally { g?.remove(); document.querySelectorAll('.empty.hide').forEach((el) => el.classList.remove('hide')); afterDrag(); }
   });
 }
 
@@ -478,9 +516,9 @@ export function watchPage(token: string): string {
 <html lang="en" translate="no"><head><meta charset="utf-8"><meta name="google" content="notranslate"><meta name="viewport" content="width=device-width, initial-scale=1"><title>CDPM Observer</title><style>${CSS}</style></head>
 <body>
 <div id="body"><div id="view"></div>
-  <div id="side"><button id="theme" title="Light / dark"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button><div class="opts" title="Tiles per row"><button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button><button data-c="5">5</button><button data-c="6">6</button><button data-c="7">7</button><button data-c="8">8</button><button data-c="9">9</button><button data-c="10">10</button></div></div></div>
+  <div id="side"><button id="theme" title="Light / dark"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg></button><div class="opts" title="Tiles per row"><button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button><button data-c="5">5</button><button data-c="6">6</button><button data-c="7">7</button><button data-c="8">8</button><button data-c="9">9</button><button data-c="10">10</button></div><div class="opts every" title="Update every (longer = less CPU)"><button data-e="250">.25s</button><button data-e="500">.5s</button><button data-e="1000">1s</button><button data-e="2000">2s</button><button data-e="5000">5s</button><button data-e="10000">10s</button><button data-e="30000">30s</button></div></div></div>
 <div id="state"></div>
-<div id="menu"></div><div id="toast"></div>
+<div id="menu"></div><div id="dock"></div><div id="toast"></div>
 <div id="ask"><div class="box"></div></div>
 <script>${js}</script>
 </body></html>`;

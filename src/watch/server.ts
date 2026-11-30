@@ -27,9 +27,10 @@ import { watchPage } from './page.js';
 
 export const WATCH_PORT = 14900;
 const SCAN_MS = 1000;       // 탭 목록·기록부를 다시 보는 간격
-const FAST_MS = 1000;       // 화면이 바뀌고 있는 탭을 찍는 간격
-const SLOW_MS = 3000;       // 가만히 있는 탭
-const FOCUS_MS = 250;       // 크게 보고 있는 탭
+const FAST_MS = 1000;       // 화면이 바뀌고 있는 탭을 찍는 간격 (기본값. 관제 화면에서 1·2·5·10·30초로 고른다)
+const SLOW_MS = 3000;       // 알림창이 떠 있는 탭을 다시 볼 때까지 기다리는 시간
+/** 관제 화면에서 고를 수 있는 화면 받는 간격 */
+export const EVERY_CHOICES = [250, 500, 1000, 2000, 5000, 10_000, 30_000];
 const SMALL_W = 640, BIG_W = 1600;
 // 녹화 스트림의 폭은 관제 화면에서 칸이 실제로 그려지는 크기에 맞춘다 (작게 받아 크게 늘리면 글자가 뭉개진다).
 // 자주 다시 시작하지 않게 몇 단계로만 나눈다.
@@ -41,6 +42,9 @@ export const watchInfoFile = () => path.join(cdpmHome(), 'watch.json');
 
 interface TabState {
   targetId: string;
+  /** 마지막으로 관제 화면에 보낸 시각, 간격이 안 돼서 미뤄 둔 전송 */
+  sentAt?: number;
+  flush?: ReturnType<typeof setTimeout>;
   conn?: CdpConnection;
   watching: boolean;
   hidden?: boolean;
@@ -110,7 +114,7 @@ interface SlotInfo {
 
 interface Activity { at: string; slot: number; tab?: string; who: string; what: string; title?: string }
 
-interface Client { res: http.ServerResponse; slots: Set<number> | 'all'; focus?: string; /** 관제 화면이 다른 탭 뒤에 가려져 안 보이는 중 (그동안은 화면을 받지 않는다) */ idle?: boolean; /** 관제 화면에서 접어 둔 슬롯 (탭 목록은 주고 화면은 받지 않는다) */ skip?: Set<number>; /** 칸 하나, 크게 본 칸이 화면에서 차지하는 폭 (실제 픽셀) */ w?: number; bw?: number }
+interface Client { res: http.ServerResponse; slots: Set<number> | 'all'; focus?: string; /** 관제 화면이 다른 탭 뒤에 가려져 안 보이는 중 (그동안은 화면을 받지 않는다) */ idle?: boolean; /** 관제 화면에서 접어 둔 슬롯 (탭 목록은 주고 화면은 받지 않는다) */ skip?: Set<number>; /** 화면 받는 간격(ms). 이 관제 화면이 고른 값 */ every?: number; /** 칸 하나, 크게 본 칸이 화면에서 차지하는 폭 (실제 픽셀) */ w?: number; bw?: number }
 
 export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: number; token: string; close: (exit?: boolean) => void }> {
   /** 실제로 열린 포트 (0을 주면 빈 포트를 골라 준다: 시험용) */
@@ -148,7 +152,11 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     const hash = createHash('md5').update(data).digest('hex');
     if (hash === t.lastHash) { t.same++; return; }
     t.lastHash = hash; t.same = 0; t.last = data;
-    push('frame', { slot, id: t.targetId, data }, (c) => sees(c, slot));
+    // 고른 간격보다 자주 보내지 않는다 (녹화 스트림은 몇 장을 미리 보내 온다). 너무 이르면 가장 최근 것만 들고 있다가 때가 되면 보낸다.
+    // 크게 본 칸도 같은 간격을 따른다.
+    const wait = fastMs(slot) - (Date.now() - (t.sentAt ?? 0));
+    if (wait <= 0) { t.sentAt = Date.now(); push('frame', { slot, id: t.targetId, data }, (c) => sees(c, slot)); return; }
+    if (!t.flush) t.flush = setTimeout(() => { t.flush = undefined; if (!t.last || !t.watching) return; t.sentAt = Date.now(); push('frame', { slot, id: t.targetId, data: t.last }, (c) => sees(c, slot)); }, wait);
   };
   /** 슬롯 안에서 앞 탭이 바뀐 것 같을 때: 그 슬롯 탭들의 보임 상태를 바로 다시 보고, 상태를 곧 보낸다 */
   const wakeSlot = (slot: number) => {
@@ -171,6 +179,8 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
   const bubbleInfo = new Map<string, BubbleDetail>();
   const bubbleReading = new Set<string>();
   const focused = (slot: number, t: TabState) => [...clients].some((c) => c.focus === `${slot}:${t.targetId}`);
+  // 화면 받는 간격: 그 슬롯을 보고 있는 관제 화면들이 고른 간격 중 가장 짧은 것 (아무도 안 고르면 1초)
+  const fastMs = (slot: number) => { const v = [...clients].filter((c) => sees(c, slot)).map((c) => c.every ?? FAST_MS); return v.length ? Math.min(...v) : FAST_MS; };
 
   async function watchTab(slot: number, t: TabState, wsUrl: string) {
     try {
@@ -183,7 +193,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     const conn = t.conn;
     conn.on('Page.screencastFrame', (p: { data: string; sessionId: number }) => {
       // 받았다는 답을 늦추면 Chrome이 그만큼 다음 그림을 늦게 만든다
-      setTimeout(() => void conn.send('Page.screencastFrameAck', { sessionId: p.sessionId }, 3000).catch(() => undefined), focused(slot, t) ? FOCUS_MS : FAST_MS);
+      setTimeout(() => void conn.send('Page.screencastFrameAck', { sessionId: p.sessionId }, 3000).catch(() => undefined), fastMs(slot));
       t.castAt = Date.now();
       if (t.watching) deliver(slot, t, p.data);
     });
@@ -264,16 +274,17 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
         // 한 장도 안 올 수 있어서(칸이 검게 남는다), 스트림이 조용하면 가끔 직접 한 장 찍는다. 같은 그림이면 보내지 않는다.
         const now = Date.now();
         // 같은 그림이 계속 나오면(가만히 있는 페이지) 6초에 한 번으로 늦춘다
-        const every = t.same >= 5 ? SLOW_MS * 2 : SLOW_MS;
-        if (now - (t.castAt ?? 0) > SLOW_MS && now - (t.shotAt ?? 0) > (t.last ? every : 0)) {
+        // 가만히 있는 탭도, 크게 본 칸도 모두 고른 간격 그대로
+        const slow = fastMs(slot);
+        if (now - (t.castAt ?? 0) > slow && now - (t.shotAt ?? 0) > (t.last ? slow : 0)) {
           t.shotAt = now;
           const shot = await conn.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: big ? 95 : 90 }, 5000).catch(() => undefined);
-          if (shot?.data && Date.now() - (t.castAt ?? 0) > SLOW_MS) deliver(slot, t, shot.data);
+          if (shot?.data && Date.now() - (t.castAt ?? 0) > slow) deliver(slot, t, shot.data);
         }
       }
       // 숨은 탭은 느리게 보되, 슬롯에 보이는 탭이 하나도 없으면(창이 최소화·가려짐) 다시 나타나는 순간을 빨리 알도록 1초마다
       const slotVisible = [...tabs].some(([key, x]) => key.startsWith(`${slot}:`) && x.hidden === false);
-      const gap = big ? FOCUS_MS : hidden ? (slotVisible ? SLOW_MS : FAST_MS) : FAST_MS;
+      const gap = fastMs(slot);
       await new Promise<void>((r) => { const tm = setTimeout(r, Math.max(50, gap - (Date.now() - began))); t.wake = () => { clearTimeout(tm); r(); }; });
       t.wake = undefined;
     }
@@ -546,6 +557,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
           c.idle = !!body.idle;
           c.w = Number(body.w) > 0 ? Math.min(4000, Number(body.w)) : undefined;
           c.bw = Number(body.bw) > 0 ? Math.min(4000, Number(body.bw)) : undefined;
+          c.every = EVERY_CHOICES.includes(Number(body.every)) ? Number(body.every) : undefined;
           c.skip = new Set(Array.isArray(body.skip) ? body.skip.map(Number).filter(isValidSlot) : []);
           // 가려져 있던 동안(또는 접어 둔 슬롯)은 화면을 보내지 않았으므로, 다시 보게 된 슬롯의 마지막 화면을 보내 준다
           for (const [key, t] of tabs) { const slot = Number(key.split(':')[0]); if (t.last && sees(c, slot)) c.res.write(`event: frame\ndata: ${JSON.stringify({ slot, id: t.targetId, data: t.last })}\n\n`); }

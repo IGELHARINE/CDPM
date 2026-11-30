@@ -4,7 +4,7 @@
 
 [한국어 README](README.ko.md)
 
-![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261130d)
+![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261130f)
 
 CDPM is an MCP server that keeps up to 99 Chrome instances ("slots") on fixed debugging ports and lets any number of Claude Code sessions and subagents drive them by number: *"open slot 3"*, *"log in on slot 1, then fill the form in slot 2"*. Each slot is an ordinary Chrome with its own profile, so logins stick between runs and the browser is the same one you would use by hand.
 
@@ -14,19 +14,19 @@ It grew out of running several Claude agents against logged-in web apps at once,
 
 Five Claude Code subagents on headless slots 2-6, one per slot: a weather map, three.js 3D demos, news, maps and GitHub trending. The Observer shows every slot live on one page, with each agent's last action on its tile. Screenshot from a real run (all five finished in 2 min 31 s).
 
-![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261130e)
+![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261130f)
 
 ## Observer
 
-`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Below, five slots during a test run (slot 1 windowed, 2–5 headless).
+`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Below, five slots during a test run (slot 1 windowed, 2–5 headless). Pick how often tiles update (1, 2, 5, 10 or 30 s, or `cdpm observe --interval 5`): longer intervals keep Chrome and the observer quieter; an enlarged tile stays fast.
 
-![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261130c)
+![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261130f)
 
 ## Bot detection
 
 Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
 
-![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130e)
+![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130f)
 
 ## What is different
 

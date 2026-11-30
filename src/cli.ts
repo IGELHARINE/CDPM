@@ -35,7 +35,7 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm purge <슬롯>         꺼진 슬롯의 프로필(로그인 정보) 삭제
   cdpm status              슬롯 현황
   cdpm browser              설치된 브라우저 보기 (기본 Chrome. 다른 건 cdpm launch N --browser brave 처럼 슬롯별로)
-  cdpm observe [슬롯...]    옵저버(관제 화면): 슬롯의 탭 화면을 한 페이지에서 실시간으로 보고 관리 (--cols N: 한 줄 칸 수, --stop: 끄기)
+  cdpm observe [슬롯...]    옵저버(관제 화면): 슬롯의 탭 화면을 한 페이지에서 실시간으로 보고 관리 (--cols N: 한 줄 칸 수, --interval 초: 화면 받는 간격 0.25·0.5·1·2·5·10·30, --stop: 끄기)
   cdpm statusline          상태줄용 한 줄 출력
   cdpm statusline-setup    Claude Code 상태줄에 슬롯 표시 켜기 (원래 설정은 백업)
   cdpm setup               상태줄 + CLAUDE.md 병렬 처리 규칙 + 전용 서브에이전트(cdpm-browser) + 권한 허용 목록 넣기 (MCP 서버가 처음 켜질 때 자동으로도 함)
