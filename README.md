@@ -16,6 +16,18 @@ Nine subagents on slots 11-19 (headless). Slots 11-18 each read a GitHub reposit
 
 ![Nine slots working in parallel](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.gif)
 
+## Observer
+
+`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Below, five slots during a test run (slot 1 windowed, 2–5 headless).
+
+![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png)
+
+## Bot detection
+
+Driven by CDPM, a windowed slot passes the common automation checks: Ticketlink, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro and a Cloudflare challenge (tested 2026-11-30, Chrome 158). A Cloudflare Turnstile checkbox is still shown, and headless slots are detected because Chrome puts `HeadlessChrome` in the user agent. Full results: [docs/bot-detection.md](docs/bot-detection.md).
+
+![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png)
+
 ## What is different
 
 - **Shared, numbered browsers.** Slot *N* listens on port `14049 + N` and keeps its profile in its own folder. Sessions don't own a browser; they address a slot. Two sessions can work in the same slot on different tabs: commands are queued per tab, so two agents typing into one tab don't interleave. This is covered by an integration test and by a long test where three sessions share one slot for 600 rounds without memory, tab or lock-file growth.

@@ -16,6 +16,18 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 ![슬롯 9개가 동시에 일하는 모습](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.gif)
 
+## 옵저버(관제 화면)
+
+`cdpm observe`로 켜져 있는 모든 슬롯을 한 페이지에서 실시간으로 봅니다. 슬롯마다 한 줄, 탭은 탭 줄 순서대로, 창마다 맨 앞 탭의 ★에 불이 들어오고, 칸마다 에이전트의 마지막 동작이 나옵니다. 아래는 시험 중인 슬롯 5개입니다 (1번 창 모드, 2~5번 창 없음).
+
+![옵저버: 슬롯 5개를 한 페이지에서](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png)
+
+## 봇 탐지 시험
+
+CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 티켓링크, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare 챌린지 (2026-11-30, Chrome 158). Cloudflare Turnstile의 "사람인지 확인" 칸은 여전히 뜨고, 창 없는 슬롯은 Chrome이 User-Agent에 `HeadlessChrome`을 넣어서 탐지됩니다. 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
+
+![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png)
+
 ## 무엇이 다른가
 
 - **번호로 부르는 공유 브라우저.** 슬롯 *N*은 포트 `14049 + N`을 쓰고 프로필 폴더가 따로 있습니다. 세션이 브라우저를 소유하지 않고 슬롯 번호로 불러 씁니다. 두 세션이 한 슬롯의 다른 탭에서 동시에 일할 수 있고, 명령은 탭마다 줄을 세우므로 두 에이전트가 같은 탭에 입력해도 섞이지 않습니다. 통합 테스트로 확인하며, 세션 3개가 한 슬롯을 600바퀴 함께 써도 메모리·탭·잠금 파일이 늘지 않는 오래 쓰기 시험도 있습니다.
