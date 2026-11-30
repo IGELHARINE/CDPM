@@ -102,6 +102,8 @@ interface SlotInfo {
   /** Chrome이 아닌 브라우저로 켠 슬롯이면 그 이름 (brave 등) */
   browser?: string;
   tabs: TabInfo[];
+  /** 이 슬롯을 켠 그 한 번을 가리키는 값 (켠 시각). 다시 켜면 바뀐다: 관제 화면이 '옵저버 끔'을 이번 실행에만 묶는 데 쓴다 */
+  run?: string;
   /** 그 슬롯 창에 떠 있는 Chrome 권한 요청 말풍선 (Windows 창 모드만). 어느 탭 것인지는 확실히 알 수 없어 슬롯에 따로 한 칸으로 보여 준다 */
   bubbles?: { key: string; title: string; texts?: string[]; buttons?: string[] }[];
 }
@@ -128,6 +130,8 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     for (const c of clients) if (!only || only(c)) c.res.write(s);
   };
   const wants = (c: Client, slot: number) => c.slots === 'all' || c.slots.has(slot);
+  // 켜진 슬롯만 보여 준다. 꺼진 슬롯은 번호를 직접 골라 연 경우(cdpm observe 1 2)에만 'Slot is off'로 보여 준다
+  const slotsFor = (c: Client) => slots.filter((s) => wants(c, s.no) && (s.running || c.slots !== 'all'));
   // 보고 있는 사람이 있는 슬롯만 화면을 받는다 (관제 화면이 가려져 있으면 그 사람은 안 보는 것으로 친다)
   // 그 슬롯을 지금 실제로 보는 사람 (관제 화면이 가려져 있거나 그 슬롯을 접어 둔 사람은 빼고)
   const sees = (c: Client, slot: number) => !c.idle && wants(c, slot) && !c.skip?.has(slot);
@@ -302,7 +306,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       } catch {
         pages = undefined;
       }
-      const info: SlotInfo = { no, color: colorOf(no), running: !!pages, headless: rec?.headless, paused: rec?.paused, proxy: !!rec?.proxy, ...(rec?.browser ? { browser: rec.browser } : {}), tabs: [] };
+      const info: SlotInfo = { no, color: colorOf(no), running: !!pages, ...(rec?.launchedAt ? { run: rec.launchedAt } : {}), headless: rec?.headless, paused: rec?.paused, proxy: !!rec?.proxy, ...(rec?.browser ? { browser: rec.browser } : {}), tabs: [] };
       // 인쇄 창은 탭이 아니라 따로 잡히는 대상이다 (어느 탭 것인지 Chrome이 알려 주지 않는다). 따로 한 칸으로 보여 준다
       const printIds = new Set(prints.map((x) => x.id));
       for (const p of [...(pages ?? []), ...(pages ? prints : [])]) {
@@ -407,7 +411,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     known = live;
     slots = out.sort((a, b) => a.no - b.no);
     const json = JSON.stringify(slots);
-    if (json !== lastState) { lastState = json; for (const c of clients) c.res.write(`event: state\ndata: ${JSON.stringify(slots.filter((s) => wants(c, s.no)))}\n\n`); }
+    if (json !== lastState) { lastState = json; for (const c of clients) c.res.write(`event: state\ndata: ${JSON.stringify(slotsFor(c))}\n\n`); }
   }
 
 
@@ -517,7 +521,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       clients.add(c);
       (res as any).cdpmClient = c;
       res.write(`event: hello\ndata: ${JSON.stringify({ version: VERSION, id: (c as any).id = randomBytes(6).toString('hex') })}\n\n`);
-      res.write(`event: state\ndata: ${JSON.stringify(slots.filter((s) => wants(c, s.no)))}\n\n`);
+      res.write(`event: state\ndata: ${JSON.stringify(slotsFor(c))}\n\n`);
       for (const [key, t] of tabs) { const slot = Number(key.split(':')[0]); if (t.last && wants(c, slot)) res.write(`event: frame\ndata: ${JSON.stringify({ slot, id: t.targetId, data: t.last })}\n\n`); }
       for (const a of activity.slice(-60)) if (wants(c, a.slot)) res.write(`event: activity\ndata: ${JSON.stringify(a)}\n\n`);
       void scan();

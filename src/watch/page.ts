@@ -151,17 +151,21 @@ function seg(n) {
 }
 
 const q = new URLSearchParams(location.search);
-let slots = [], frames = new Map(), clientId = '', reviving = false;
+let slots = [], frames = new Map(), clientId = '', reviving = false, lastSkip = '';
 let pick = new Set((q.get('slots') || '').split(',').map(Number).filter(Boolean));   // 비어 있으면 전부
 const remember = (k, v) => { try { localStorage.setItem('cdpm-watch-' + k, v); } catch {} };
 const recall = (k) => { try { return localStorage.getItem('cdpm-watch-' + k); } catch { return null; } };
 let cols = Number(q.get('cols')) || Number(recall('cols')) || 4, drag = null, fresh = new Set(), known = null, big = null;
 // 접어 둔 슬롯 (숫자만 남고 칸은 숨는다. 접어 둔 동안은 그 슬롯의 화면을 받지 않는다)
 // 관제를 끈 슬롯 (이 브라우저에 기억)
-const muted = new Set((recall('muted') || '').split(',').map(Number).filter(Boolean));
+// 옵저버를 끈 슬롯. "번호@켠 시각"으로 기억해서, 슬롯을 끄고 다시 켜면 기본값(옵저버 켜짐)으로 돌아간다
+const muted = new Set((recall('muted') || '').split(',').filter((x) => x.includes('@')));
 const saveMuted = () => remember('muted', [...muted].join(','));
+const muteKey = (s) => s.no + '@' + (s.run || '');
+const isMuted = (no) => { const s = slots.find((x) => x.no === no); return !!s && s.running && muted.has(muteKey(s)); };
+const skipList = () => slots.filter((s) => isMuted(s.no)).map((s) => s.no);
 const listed = () => slots.filter((s) => !pick.size || pick.has(s.no));
-const shown = () => listed().filter((s) => !muted.has(s.no));
+const shown = () => listed().filter((s) => !isMuted(s.no));
 const liveNow = (t) => t.last && Date.now() - Date.parse(t.last.at) < 12000;
 const ago = (iso) => { const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return s < 5 ? 'now' : s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd'; };
 const clock = (iso) => new Date(iso).toLocaleTimeString('en-GB', { hour12: false });
@@ -253,7 +257,7 @@ function render() {
   const n = cols || Math.max(1, Math.ceil(Math.sqrt(most)));
   const digits = L.reduce((a, s) => Math.max(a, String(s.no).length), 1);
   const gw = Math.max(44, Math.round((digits * 12 + (digits - 1) * 3.5) / 20 * 44));
-  $('view').innerHTML = L.map((s) => '<div class="group ' + (muted.has(s.no) ? 'muted ' : '') + (s.running ? '' : 'off') + '" data-s="' + s.no + '" style="--c:' + s.color + ';--gw:' + gw + 'px">' + ghead(s) + '<div class="grid" style="--n:' + n + '">' + (muted.has(s.no) && s.running ? '<div class="muted-note">Observer is off for this slot. Right-click the number to turn it back on.</div>' : (order(s).map((x) => cell(s, x.t, x.i)).join('') + (s.bubbles || []).map((b) => bubbleCell(s, b)).join('')) || '<div class="empty">' + (s.running ? 'No tabs. Drop a tab here to move it to this slot.' : 'Slot is off.') + '</div>') + '</div></div>').join('') || '<div id="empty">No slots to show. Launch a slot and it appears here.</div>';
+  $('view').innerHTML = L.map((s) => '<div class="group ' + (isMuted(s.no) ? 'muted ' : '') + (s.running ? '' : 'off') + '" data-s="' + s.no + '" style="--c:' + s.color + ';--gw:' + gw + 'px">' + ghead(s) + '<div class="grid" style="--n:' + n + '">' + (isMuted(s.no) ? '<div class="muted-note">Observer is off for this slot. Right-click the number to turn it back on.</div>' : (order(s).map((x) => cell(s, x.t, x.i)).join('') + (s.bubbles || []).map((b) => bubbleCell(s, b)).join('')) || '<div class="empty">' + (s.running ? 'No tabs. Drop a tab here to move it to this slot.' : 'Slot is off.') + '</div>') + '</div></div>').join('') || '<div id="empty">No slots to show. Launch a slot and it appears here.</div>';
   document.querySelectorAll('[data-c]').forEach((b) => b.classList.toggle('on', Number(b.dataset.c) === cols));
   fresh.clear();
   if (measure()) tell();   // 칸 수나 보는 슬롯이 바뀌어 칸 크기가 달라졌으면 알린다
@@ -267,7 +271,7 @@ function measure() {
   if (Math.abs(w - tileW) < 40 && Math.abs(bw - viewW) < 40) return false;
   tileW = w; viewW = bw; return true;
 }
-const tell = () => { measure(); return clientId && api('/api/view', { id: clientId, slots: [...pick], skip: [...muted], focus: big, idle: document.hidden, w: tileW, bw: viewW }); };
+const tell = () => { measure(); return clientId && api('/api/view', { id: clientId, slots: [...pick], skip: skipList(), focus: big, idle: document.hidden, w: tileW, bw: viewW }); };
 let resizeTimer; addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (measure()) tell(); }, 300); });
 // 관제 화면이 다른 탭·창 뒤로 가려지면 화면 받기를 쉬게 한다 (안 보는 동안 Chrome에 일을 시키지 않는다)
 document.addEventListener('visibilitychange', () => tell());
@@ -279,6 +283,14 @@ function connect() {
   es.addEventListener('hello', (e) => { clientId = JSON.parse(e.data).id; $('state').textContent = ''; tell(); });
   es.addEventListener('state', (e) => {
     slots = JSON.parse(e.data);
+    // 꺼졌거나 다시 켜진 슬롯의 '옵저버 끔'은 버린다 (다시 켜면 기본값: 보임)
+    const live = new Set(slots.filter((s) => s.running).map(muteKey));
+    let pruned = false;
+    for (const k of [...muted]) if (!live.has(k) && slots.some((s) => s.no === Number(k.split('@')[0]))) { muted.delete(k); pruned = true; }
+    if (pruned) saveMuted();
+    // 서버에 알린 '안 볼 슬롯'이 바뀌었으면 다시 알린다 (처음 열었을 때 꺼 둔 슬롯에 붙지 않게)
+    const sk = skipList().join(',');
+    if (sk !== lastSkip) { lastSkip = sk; tell(); }
     const now = new Set(slots.flatMap((s) => s.tabs.map((t) => s.no + ':' + t.targetId)));
     if (known) for (const k of now) if (!known.has(k)) fresh.add(k);   // 새로 열린 탭은 칸이 생길 때 한 번 튄다
     known = now;
@@ -322,7 +334,9 @@ document.body.classList.toggle('light', recall('theme') === 'light');
 // 슬롯 숫자를 누르면 그 슬롯을 접고 편다
 // 슬롯 옵저버 끄기·켜기 (슬롯 번호를 누르거나 오른쪽 클릭 메뉴로). 예전의 '접기'를 합쳤다
 function toggleObserve(no) {
-  muted.has(no) ? muted.delete(no) : muted.add(no);
+  const s = slots.find((x) => x.no === no); if (!s || !s.running) return;
+  const k = muteKey(s);
+  muted.has(k) ? muted.delete(k) : muted.add(k);
   saveMuted(); tell(); render();
 }
 
@@ -437,9 +451,9 @@ $('view').addEventListener('contextmenu', (e) => {
   }
 });
 function slotMenu(no, e) {
-  const s = slots.find((x) => x.no === no); if (!s) return;
+  const s = slots.find((x) => x.no === no); if (!s || !s.running) return;   // 꺼진 슬롯에는 메뉴가 없다 (빈 메뉴를 띄우지 않는다)
   e.stopPropagation?.();
-  openMenu('<div class="h">slot ' + no + '</div>' + (s.running ? '<button data-a="mute">' + (muted.has(no) ? 'Observe this slot again' : 'Stop observing this slot') + '</button><hr>' : '') + (s.running ? '<button data-a="' + (s.paused ? 'resume' : 'pause') + '">' + (s.paused ? 'Resume (let agents act)' : 'Pause (stop agents)') + '</button><button data-a="newtab">New tab…</button>' : '') + (s.running ? '<hr><button data-a="close" class="danger">Close slot…</button>' : ''), e, async (d) => {
+  openMenu('<div class="h">slot ' + no + '</div>' + (s.running ? '<button data-a="mute">' + (isMuted(no) ? 'Observe this slot again' : 'Stop observing this slot') + '</button><hr>' : '') + (s.running ? '<button data-a="' + (s.paused ? 'resume' : 'pause') + '">' + (s.paused ? 'Resume (let agents act)' : 'Pause (stop agents)') + '</button><button data-a="newtab">New tab…</button>' : '') + (s.running ? '<hr><button data-a="close" class="danger">Close slot…</button>' : ''), e, async (d) => {
     if (d.a === 'close') {
       const a = await dialog('Close slot ' + no + '?', 'Its browser and all ' + s.tabs.length + ' tab(s) close. Logins stay in the profile; typed input on pages is lost.', null, null, [{ value: 'close', label: 'Close slot', primary: true }, { value: 'cancel', label: 'Cancel' }]);
       if (a?.button === 'close') act('/api/slot', { slot: no, action: 'close' });
