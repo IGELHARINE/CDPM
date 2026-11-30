@@ -79,7 +79,7 @@ html, body { margin: 0; background: #000; }
 </style></head>
 <body><div id="desk"></div>
 <script>
-const ASSET = { 'observer.png': 'observer.png', 'browserscan.png': 'bot-tests/browserscan.png', 'deviceandbrowserinfo.png': 'bot-tests/deviceandbrowserinfo.png', 'cloudflare-turnstile.png': 'bot-tests/cloudflare-turnstile.png' };
+const ASSET = { 'observer.png': 'observer.png', 'browserscan.png': 'bot-tests/browserscan.png', 'deviceandbrowserinfo.png': 'bot-tests/deviceandbrowserinfo.png', 'cloudflare-signup.png': 'bot-tests/cloudflare-signup.png' };
 const v = Number(new URLSearchParams(location.search).get('v') || 0);
 const WALLS = [
   // Windows 11 기본 느낌(블룸)
@@ -132,9 +132,9 @@ const sets = [
 sets.push([[1, T.obs, '127.0.0.1:14900', 'observer.png'], [3, T.scan, 'browserscan.net/bot-detection', 'browserscan.png'], [4, T.human, 'deviceandbrowserinfo.com', 'deviceandbrowserinfo.png'], [2, T.seat, 'tickets.example/booking/seat', null, page.seat]]);
 const qs = new URLSearchParams(location.search);
 const set = sets[qs.has('set') ? Number(qs.get('set')) : 3];
-set.forEach(([s, t, u, im, html], i) => chrome({ x: X0 + i * AW * .13, y: TOP + i * AH * .11, w: AW * .6, h: AH * .62, slot: s, tabs: t, url: u, img: im, html, z: 5 + i }));
-// 클라우드플레어 가입 페이지의 "사람인지 확인" 통과 화면 (실제 캡처, 확인 칸 부분)
-chrome({ x: X0 + 6, y: TOP + AH - 196, w: 372, h: 196, slot: 5, tabs: [['Cloudflare | Sign up', '#f38020']], url: 'dash.cloudflare.com/sign-up', img: 'cloudflare-turnstile.png', z: 30 });
+set.forEach(([s, t, u, im, html], i) => chrome({ x: X0 + i * AW * .13, y: TOP + i * AH * .11, w: AW * .6, h: AH * .62, slot: s, tabs: t, url: u, img: im, html, z: (i + 1) * 10 }));
+// 클라우드플레어 가입 페이지 (실제 캡처): "사람인지 확인" 통과. 다른 슬롯 창과 같은 크기로, 맨 앞 예매 창 바로 뒤에
+chrome({ x: X0, y: TOP + AH - AH * .6, w: AW * .6, h: AH * .6, slot: 5, tabs: [['Cloudflare | Sign up', '#f38020'], ['Cloudflare Dashboard', '#f38020']], url: 'dash.cloudflare.com/sign-up', img: 'cloudflare-signup.png', z: 35 });
 
 // 작업표시줄 (윈도우 11)
 const ico = {
