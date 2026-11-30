@@ -1,108 +1,162 @@
 <!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
+<html lang="ko"><head><meta charset="utf-8">
 <title>CDPM social card</title>
-<style>
-  html, body { margin: 0; background: #0b0f17; }
-  #wrap { width: 1280px; }
-  #card {
-    width: 1280px; height: 640px; box-sizing: border-box; padding: 52px 60px 0;
-    background: radial-gradient(1100px 560px at 88% 12%, #1b2740 0%, #0b0f17 62%);
-    color: #e8ecf3; font-family: "Segoe UI", "Inter", system-ui, sans-serif; position: relative; overflow: hidden;
-  }
-  .top { display: grid; grid-template-columns: 560px 1fr; gap: 48px; height: 388px; }
-  .brand { font-size: 92px; font-weight: 800; letter-spacing: -4px; line-height: 1; margin: 0; }
-  .brand span { color: #7aa2ff; }
-  .tag { font-size: 28px; line-height: 1.3; margin: 20px 0 22px; font-weight: 600; color: #f4f6fb; letter-spacing: -0.3px; }
-  .pts { list-style: none; padding: 0; margin: 0; font-size: 20px; color: #b9c2d3; line-height: 1.7; }
-  .pts li::before { content: ""; display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #7aa2ff; margin-right: 13px; vertical-align: 3px; }
-
-  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; align-content: center; }
-  .win { background: #151b27; border: 1px solid #263048; border-radius: 9px; overflow: hidden; height: 104px; box-shadow: 0 8px 22px rgba(0,0,0,.35); }
-  .bar { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 10px; color: #fff; font-weight: 700; font-size: 14px; }
-  .num { width: 18px; height: 18px; border-radius: 5px; background: rgba(255,255,255,.22); display: grid; place-items: center; font-size: 12px; }
-  .body { padding: 10px 12px; }
-  .ln { height: 7px; border-radius: 4px; background: #2a3550; margin-bottom: 8px; }
-  .agent { display: inline-block; margin-top: 2px; font-size: 12px; color: #c9d3e6; background: #22304d; border-radius: 6px; padding: 2px 8px; font-family: Consolas, monospace; }
-
-  .band { position: absolute; left: 60px; right: 60px; top: 470px; }
-  .band-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; }
-  .band-title { font-size: 17px; color: #c9d3e6; font-weight: 600; }
-  .band-meta { font-size: 15px; color: #8792a8; font-family: Consolas, "Cascadia Mono", monospace; }
-  .taskbar { position: relative; height: 66px; border-radius: 10px; background: linear-gradient(#232a38, #1c2230); border: 1px solid #2f3850; box-shadow: 0 10px 30px rgba(0,0,0,.45); display: flex; align-items: center; padding: 0 16px; }
-  .left { display: flex; align-items: center; gap: 12px; }
-  .start { width: 40px; height: 40px; border-radius: 8px; display: grid; place-items: center; }
-  .start i { display: grid; grid-template-columns: 11px 11px; gap: 2px; }
-  .start b { width: 11px; height: 11px; background: #4f9bff; border-radius: 1.5px; }
-  .search { width: 190px; height: 38px; border-radius: 19px; background: #2a3243; border: 1px solid #39435a; display: flex; align-items: center; gap: 9px; padding: 0 14px; color: #9aa5ba; font-size: 15px; }
-  .search svg { width: 15px; height: 15px; }
-  .apps { position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
-  .tb { width: 50px; height: 54px; display: grid; place-items: center; position: relative; border-radius: 7px; }
-  .tb img { width: 34px; height: 34px; }
-  .tb::after { content: ""; position: absolute; bottom: 4px; width: 7px; height: 3px; border-radius: 2px; background: #8b95a9; }
-  .tb.on { background: rgba(255,255,255,.08); } .tb.on::after { width: 18px; background: #7aa2ff; }
-  .tray { margin-left: auto; display: flex; align-items: center; gap: 16px; color: #c9d3e6; }
-  .tray svg { width: 17px; height: 17px; }
-  .clock { text-align: right; font-size: 13px; line-height: 1.35; }
-</style>
-</head>
-<body>
-<div id="wrap"><div id="card">
-  <div class="top">
-    <div>
-      <h1 class="brand">CDP<span>M</span></h1>
-      <p class="tag">An MCP server that gives Claude Code agents real Chrome windows, addressed by slot number.</p>
-      <ul class="pts">
-        <li>Watch every slot live on one page (Observer)</li>
-        <li>Plain Chrome: no webdriver flag, no Runtime.enable</li>
-        <li>Profiles persist across reboots and Chrome updates</li>
-      </ul>
-    </div>
-    <div class="grid" id="grid"></div>
-  </div>
-  <div class="band">
-    <div class="band-head">
-      <div class="band-title">Each slot gets its own numbered taskbar button on Windows and macOS</div>
-      <div class="band-meta">npm i -g cdpm-mcp &nbsp;·&nbsp; github.com/IGELHARINE/CDPM</div>
-    </div>
-    <div class="taskbar">
-      <div class="left">
-        <div class="start"><i><b></b><b></b><b></b><b></b></i></div>
-        <div class="search"><svg viewBox="0 0 16 16" fill="none" stroke="#9aa5ba" stroke-width="1.8"><circle cx="7" cy="7" r="5"/><path d="M11 11l3.5 3.5" stroke-linecap="round"/></svg>Search</div>
-      </div>
-      <div class="apps" id="tb"></div>
-      <div class="tray">
-        <svg viewBox="0 0 16 16" fill="none" stroke="#c9d3e6" stroke-width="1.6" stroke-linecap="round"><path d="M2.2 6.6a8.4 8.4 0 0 1 11.6 0"/><path d="M5 9.6a4.4 4.4 0 0 1 6 0"/><circle cx="8" cy="12.8" r="1.25" fill="#c9d3e6" stroke="none"/></svg>
-        <svg viewBox="0 0 16 16" fill="none" stroke="#c9d3e6" stroke-width="1.6" stroke-linejoin="round"><path d="M2 6h3l4-3v10l-4-3H2z"/><path d="M11.5 5.5a3.5 3.5 0 0 1 0 5" stroke-linecap="round"/></svg>
-        <div class="clock">3:42 PM<br>11/30/2026</div>
-      </div>
-    </div>
-  </div>
-</div></div>
+<!-- 대표 이미지 원본. 예매 화면은 가상(tickets.example), 실제 사이트 아님. 1280x640, @2x는 배율 2로 캡처 -->
 <script>
-  const colors = ['#2563EB','#C2410C','#15803D','#DC2626','#9333EA','#0E7490','#BE185D','#B45309','#0F766E'];
-  const agents = ['mail','search','report','shop','news','login','docs','price','merge'];
-  const widths = [[88,64],[70,92],[94,60],[66,84],[90,70],[76,58],[84,78],[62,90],[92,68]];
-  document.getElementById('grid').innerHTML = colors.map((c, i) => `
-    <div class="win">
-      <div class="bar" style="background:${c}"><span class="num">${i + 1}</span>Slot ${i + 1}</div>
-      <div class="body">
-        ${widths[i].map((w) => `<div class="ln" style="width:${w}%"></div>`).join('')}
-        <span class="agent">agent: ${agents[i]}</span>
-      </div>
-    </div>`).join('');
-  const shade = (hex, f) => '#' + [1, 3, 5].map((k) => Math.round(parseInt(hex.slice(k, k + 2), 16) * f).toString(16).padStart(2, '0')).join('');
-  const lift = (hex, f) => '#' + [1, 3, 5].map((k) => { const v = parseInt(hex.slice(k, k + 2), 16); return Math.round(v + (255 - v) * f).toString(16).padStart(2, '0'); }).join('');
-  const icon = (c, n) => `<svg viewBox="0 0 64 64" width="34" height="34">
-    <defs><linearGradient id="g${n}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${c}"/><stop offset="1" stop-color="${lift(c, .14)}"/></linearGradient>
-    <clipPath id="c${n}"><rect x="2" y="2" width="60" height="60" rx="12"/></clipPath></defs>
-    <g clip-path="url(#c${n})"><rect x="2" y="2" width="60" height="60" fill="url(#g${n})"/><rect x="2" y="2" width="60" height="15" fill="${shade(c, .72)}"/>
-    <rect x="2" y="17" width="60" height="1" fill="${lift(c, .35)}" opacity=".6"/></g>
-    <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="11.25" fill="none" stroke="${shade(c, .5)}" stroke-width="1.5"/>
-    <circle cx="11" cy="9.5" r="2.6" fill="#fff"/><circle cx="19" cy="9.5" r="2.6" fill="#fff"/><circle cx="27" cy="9.5" r="2.6" fill="#fff"/>
-    <text x="32" y="50" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="28" fill="#fff">${n}</text></svg>`;
-  document.getElementById('tb').innerHTML = colors.map((c, i) => `<div class="tb${i === 2 ? ' on' : ''}">${icon(c, i + 1)}</div>`).join('');
+// CDPM 옵저버·슬롯 아이콘과 같은 7세그먼트 숫자 (꺼진 막대는 옅게)
+const COLORS = ['#2563EB','#C2410C','#15803D','#DC2626','#9333EA','#0E7490','#BE185D','#B45309','#0F766E','#4338CA'];
+const LIT = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abfgcd' };
+function seg(n, offOpacity = .32) {
+  const w = 12, h = 20, t = 2.8, g = .35, lh = w - t - g * 2, lv = (h - t) / 2 - g * 2, q = (h - t) / 4, text = String(n);
+  const S = { a: [1, w / 2, t / 2, lh], g: [1, w / 2, h / 2, lh], d: [1, w / 2, h - t / 2, lh], f: [0, t / 2, t / 2 + q, lv], b: [0, w - t / 2, t / 2 + q, lv], e: [0, t / 2, h / 2 + q, lv], c: [0, w - t / 2, h / 2 + q, lv] };
+  const poly = ([hz, cx, cy, len], x) => (hz ? [[cx - len / 2, cy], [cx - len / 2 + t / 2, cy - t / 2], [cx + len / 2 - t / 2, cy - t / 2], [cx + len / 2, cy], [cx + len / 2 - t / 2, cy + t / 2], [cx - len / 2 + t / 2, cy + t / 2]] : [[cx, cy - len / 2], [cx + t / 2, cy - len / 2 + t / 2], [cx + t / 2, cy + len / 2 - t / 2], [cx, cy + len / 2], [cx - t / 2, cy + len / 2 - t / 2], [cx - t / 2, cy - len / 2 + t / 2]]).map(([px, py]) => (px + x).toFixed(2) + ',' + py.toFixed(2)).join(' ');
+  let x = 0, on = '', off = '';
+  for (const ch of text) { for (const k of 'abcdefg') { const pg = '<polygon points="' + poly(S[k], x) + '"/>'; if (LIT[ch].includes(k)) on += pg; else off += pg; } x += w + 3.5; }
+  return '<svg viewBox="0 0 ' + (x - 3.5).toFixed(2) + ' ' + h + '" fill="currentColor"><g opacity="' + offOpacity + '">' + off + '</g>' + on + '</svg>';
+}
+const lighten = (hex, f) => '#' + [1, 3, 5].map((k) => { const v = parseInt(hex.slice(k, k + 2), 16); return Math.round(v + (255 - v) * f).toString(16).padStart(2, '0'); }).join('');
+
 </script>
-</body>
-</html>
+<style>
+html, body { margin: 0; background: #000; }
+* { box-sizing: border-box; }
+#desk { width: 1280px; height: 640px; position: relative; overflow: hidden; font-family: "Segoe UI Variable", "Segoe UI", -apple-system, "Apple SD Gothic Neo", system-ui, sans-serif; }
+.wall { position: absolute; inset: 0; }
+.sd { display: inline-flex; } .sd svg { height: 100%; width: auto; display: block; }
+/* ---- Windows 11 taskbar ---- */
+.tbar { position: absolute; left: 0; right: 0; bottom: 0; height: 48px; background: rgba(32,32,36,.86); backdrop-filter: blur(30px) saturate(140%); border-top: 1px solid rgba(255,255,255,.07); z-index: 60; color: #fff; }
+.tb-mid { position: absolute; left: 50%; top: 0; height: 48px; transform: translateX(-50%); display: flex; align-items: center; gap: 2px; }
+.tb-ic { width: 44px; height: 40px; border-radius: 5px; display: grid; place-items: center; position: relative; }
+.tb-ic.run::after { content: ""; position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); width: 6px; height: 3px; border-radius: 2px; background: #a0a6b2; }
+.tb-ic.act { background: rgba(255,255,255,.075); box-shadow: inset 0 0 0 1px rgba(255,255,255,.04); }
+.tb-ic.act::after { width: 16px; background: #4cc2ff; }
+.tb-ic .sd { height: 24px; filter: drop-shadow(0 1px 1.5px rgba(0,0,0,.6)); }
+.tb-search { width: 190px; height: 34px; margin: 0 4px; border-radius: 17px; background: rgba(255,255,255,.065); border: 1px solid rgba(255,255,255,.06); display: flex; align-items: center; gap: 9px; padding: 0 13px; font-size: 13px; color: #c7ccd6; }
+.tb-left { position: absolute; left: 10px; top: 0; height: 48px; display: flex; align-items: center; gap: 9px; font-size: 12px; line-height: 1.25; }
+.tb-right { position: absolute; right: 8px; top: 0; height: 48px; display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.tray { display: flex; align-items: center; gap: 8px; padding: 0 9px; height: 38px; border-radius: 5px; }
+.clock { text-align: right; line-height: 1.32; padding: 0 8px; }
+/* ---- windows ---- */
+.win { position: absolute; border-radius: 8px; overflow: hidden; box-shadow: 0 24px 60px rgba(0,0,0,.5), 0 0 0 1px rgba(255,255,255,.1); background: #fff; display: flex; flex-direction: column; }
+.tabs { height: 34px; display: flex; align-items: flex-end; gap: 2px; padding-left: 8px; flex: none; }
+.tab { height: 28px; max-width: 190px; min-width: 100px; padding: 0 10px; border-radius: 8px 8px 0 0; display: flex; align-items: center; gap: 7px; font-size: 11.5px; white-space: nowrap; overflow: hidden; }
+.fav { width: 13px; height: 13px; border-radius: 3px; flex: none; display: grid; place-items: center; font-size: 8px; color: #fff; font-weight: 800; }
+.ctl { margin-left: auto; align-self: stretch; display: flex; color: #fff; }
+.ctl i { width: 44px; display: grid; place-items: center; font-style: normal; font-size: 11px; }
+.bar { height: 34px; display: flex; align-items: center; gap: 10px; padding: 0 10px; flex: none; color: #fff; }
+.nav { display: flex; gap: 11px; font-size: 13px; opacity: .65; }
+.url { flex: 1; height: 24px; border-radius: 12px; display: flex; align-items: center; padding: 0 12px; font-size: 11.5px; gap: 6px; color: rgba(255,255,255,.9); }
+.content { flex: 1; overflow: hidden; position: relative; background: #fff; }
+.content img { width: 100%; display: block; }
+/* ---- mock ticket pages (가상) ---- */
+.tk { font-size: 11px; color: #1f2430; }
+.tk-h { display: flex; align-items: center; gap: 18px; padding: 10px 16px; border-bottom: 1px solid #eceef2; }
+.tk-logo { font-weight: 900; font-size: 17px; letter-spacing: -.5px; color: #111; display: flex; align-items: center; gap: 6px; }
+.tk-logo i { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg,#7c3aed,#ec4899); display: block; }
+.tk-nav { display: flex; gap: 14px; color: #4b5263; font-weight: 600; }
+.tk-nav .on { color: #7c3aed; }
+.tk-sr { margin-left: auto; width: 150px; height: 24px; border-radius: 12px; background: #f2f3f6; }
+.tk-hero { margin: 12px 16px; height: 92px; border-radius: 10px; background: linear-gradient(120deg,#1e1b4b,#7c3aed 55%,#ec4899); color: #fff; padding: 16px 18px; display: flex; flex-direction: column; justify-content: center; gap: 4px; }
+.tk-hero b { font-size: 18px; letter-spacing: -.3px; } .tk-hero span { opacity: .85; }
+.tk-list { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; padding: 4px 16px; }
+.tk-item .po { height: 96px; border-radius: 7px; margin-bottom: 6px; }
+.tk-item b { display: block; font-size: 11.5px; margin-bottom: 2px; } .tk-item span { color: #7a8193; font-size: 10px; }
+.tk-tag { display: inline-block; font-size: 9px; color: #fff; background: #ef4444; border-radius: 3px; padding: 1px 4px; margin-bottom: 3px; }
+.seat { display: grid; grid-template-columns: 1fr 190px; gap: 14px; padding: 12px 16px; }
+.stage { height: 22px; border-radius: 0 0 40px 40px; background: #d9dce3; color: #6b7280; font-size: 10px; display: grid; place-items: center; margin: 0 40px 12px; font-weight: 700; letter-spacing: 2px; }
+.seats { display: grid; grid-template-columns: repeat(18, 1fr); gap: 4px; }
+.seats i { aspect-ratio: 1; border-radius: 3px; display: block; }
+.side { border: 1px solid #eceef2; border-radius: 10px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.side b { font-size: 12.5px; } .side .r { display: flex; justify-content: space-between; color: #4b5263; }
+.btn { margin-top: auto; height: 32px; border-radius: 7px; background: #7c3aed; color: #fff; font-weight: 700; display: grid; place-items: center; }
+/* ---- caption ---- */
+.panel { position: absolute; z-index: 40; color: #fff; left: 30px; width: 430px; background: rgba(14,17,26,.55); backdrop-filter: blur(22px); border: 1px solid rgba(255,255,255,.14); border-radius: 18px; padding: 30px 32px; box-shadow: 0 20px 60px rgba(0,0,0,.35); }
+.brand { font-size: 84px; font-weight: 800; letter-spacing: -3.5px; line-height: .95; margin: 0; }
+.brand span { color: #7aa2ff; }
+.tag { font-size: 24px; line-height: 1.3; font-weight: 600; margin: 14px 0 16px; }
+.pts { list-style: none; padding: 0; margin: 0; font-size: 16.5px; line-height: 1.75; color: rgba(255,255,255,.86); }
+.pts li::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #7aa2ff; margin-right: 11px; vertical-align: 2px; }
+</style></head>
+<body><div id="desk"></div>
+<script>
+const ASSET = { 'observer.png': 'observer.png', 'browserscan.png': 'bot-tests/browserscan.png', 'deviceandbrowserinfo.png': 'bot-tests/deviceandbrowserinfo.png' };
+const v = Number(new URLSearchParams(location.search).get('v') || 0);
+const WALLS = [
+  // Windows 11 기본 느낌(블룸)
+  'radial-gradient(520px 420px at 72% 58%, rgba(96,165,250,.95) 0%, rgba(37,99,235,.55) 35%, transparent 70%), radial-gradient(900px 600px at 80% 90%, #1d4ed8 0%, transparent 60%), linear-gradient(160deg, #0b1a3c, #060b1a)',
+  'radial-gradient(1200px 700px at 20% 10%, #6d5bd0 0%, transparent 60%), radial-gradient(1000px 700px at 90% 90%, #1e3a8a 0%, transparent 60%), linear-gradient(135deg, #1b1446, #0b1530)',
+  'radial-gradient(900px 600px at 50% 120%, #3b82f6 0%, transparent 60%), radial-gradient(800px 600px at 10% -10%, #0ea5e9 0%, transparent 55%), linear-gradient(#0a1a3a, #0b1020)',
+  'radial-gradient(1000px 700px at 100% 100%, #14b8a6 0%, transparent 55%), radial-gradient(900px 600px at 0% 0%, #1d4ed8 0%, transparent 55%), linear-gradient(#071a24, #0a0f1a)',
+];
+const desk = document.getElementById('desk');
+desk.innerHTML = `<div class="wall" style="background:${WALLS[v % WALLS.length]}"></div>`;
+const add = (h) => desk.insertAdjacentHTML('beforeend', h);
+const dark = (hex, f) => '#' + [1, 3, 5].map((k) => Math.round(parseInt(hex.slice(k, k + 2), 16) * f).toString(16).padStart(2, '0')).join('');
+
+// 가상 예매 페이지 (실제 사이트·브랜드 아님)
+const POSTERS = ['linear-gradient(160deg,#111827,#4338ca 60%,#a78bfa)', 'linear-gradient(160deg,#7f1d1d,#ef4444 60%,#fca5a5)', 'linear-gradient(160deg,#064e3b,#10b981 60%,#a7f3d0)', 'linear-gradient(160deg,#78350f,#f59e0b 60%,#fde68a)'];
+const SHOWS = [['2026 겨울 콘서트 〈Orbit〉', '12.21 · 올림픽홀'], ['뮤지컬 〈Northern Lights〉', '01.05 – 02.28 · 아트센터'], ['밴드 라이브 〈Blue Wave〉', '12.27 · 라이브홀'], ['클래식 갈라 〈Winter〉', '12.31 · 콘서트홀']];
+const page = {
+  list: `<div class="tk"><div class="tk-h"><div class="tk-logo"><i></i>Tickets</div><div class="tk-nav"><span class="on">콘서트</span><span>뮤지컬</span><span>연극</span><span>클래식</span><span>전시</span></div><div class="tk-sr"></div></div>
+    <div class="tk-hero"><b>단독 오픈 · 2026 겨울 콘서트 〈Orbit〉</b><span>12월 21일 · 티켓 오픈 12월 2일 오후 8시</span></div>
+    <div class="tk-list">${SHOWS.map(([t, d], i) => `<div class="tk-item"><div class="po" style="background:${POSTERS[i]}"></div>${i < 2 ? '<span class="tk-tag">단독판매</span>' : ''}<b>${t}</b><span>${d}</span></div>`).join('')}</div></div>`,
+  seat: (() => {
+    const cells = Array.from({ length: 18 * 8 }, (_, i) => { const r = Math.floor(i / 18), c = i % 18; const taken = (r * 7 + c * 3) % 5 === 0 || (c > 6 && c < 11 && r < 2); const mine = r === 4 && (c === 8 || c === 9); return `<i style="background:${mine ? '#7c3aed' : taken ? '#d9dce3' : r < 3 ? '#a78bfa' : '#c4b5fd'}"></i>`; }).join('');
+    return `<div class="tk"><div class="tk-h"><div class="tk-logo"><i></i>Tickets</div><div class="tk-nav"><span>공연 정보</span><span class="on">좌석 선택</span><span>결제</span></div></div>
+      <div class="seat"><div><div class="stage">STAGE</div><div class="seats">${cells}</div></div>
+      <div class="side"><b>2026 겨울 콘서트 〈Orbit〉</b><div class="r"><span>날짜</span><span>12.21 (월) 19:00</span></div><div class="r"><span>좌석</span><span>R석 E열 9·10</span></div><div class="r"><span>매수</span><span>2매</span></div><div class="r"><span>합계</span><b>264,000원</b></div><div class="btn">좌석 선택 완료</div></div></div></div>`;
+  })(),
+};
+function chrome({ x, y, w, h, slot, tabs, url, img, html, z = 10, ctlHi = false }) {
+  const c = COLORS[(slot - 1) % COLORS.length], frame = dark(c, .62), tb = dark(c, .82);
+  const t = tabs.map((tt, i) => `<div class="tab" style="${i === 0 ? `background:${tb};color:#fff` : 'color:rgba(255,255,255,.72)'}"><span class="fav" style="background:${tt[1]}">${tt[2] || ''}</span>${tt[0]}</div>`).join('');
+  add(`<div class="win" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${z}">
+    <div class="tabs" style="background:${frame}">${t}<div class="ctl"><i>─</i><i>▢</i><i>✕</i></div></div>
+    <div class="bar" style="background:${tb}"><div class="nav">←&nbsp;→&nbsp;⟳</div><div class="url" style="background:${dark(c, .55)}">🔒 ${url}</div><span style="opacity:.7">⋮</span></div>
+    <div class="content" style="background:${img === 'observer.png' ? '#111214' : '#fff'}">${html ?? `<img src="${ASSET[img] ?? 'assets/' + img}">`}</div></div>`);
+}
+const T = {
+  tk: [['공연 예매 · Tickets', '#7c3aed', 'T'], ['좌석 선택', '#7c3aed', 'T']],
+  seat: [['좌석 선택', '#7c3aed', 'T'], ['공연 예매', '#7c3aed', 'T']],
+  scan: [['BrowserScan', '#22c55e'], ['bot.sannysoft', '#94a3b8']],
+  human: [['Are you a bot?', '#4338ca']],
+  obs: [['CDPM Observer', '#2563eb']],
+};
+// 장면: 겹친 슬롯 창 (시안 4번 구도). 변형마다 창 순서·내용을 조금씩 바꾼다
+const TOP = 14, BOT = 58, X0 = 500, AW = 1280 - X0 - 30, AH = 640 - TOP - BOT;
+const sets = [
+  [[1, T.tk, 'tickets.example/concert', null, page.list], [3, T.scan, 'browserscan.net/bot-detection', 'browserscan.png'], [4, T.human, 'deviceandbrowserinfo.com', 'deviceandbrowserinfo.png'], [2, T.seat, 'tickets.example/booking/seat', null, page.seat]],
+  [[3, T.scan, 'browserscan.net/bot-detection', 'browserscan.png'], [5, T.obs, '127.0.0.1:14900', 'observer.png'], [1, T.tk, 'tickets.example/concert', null, page.list], [2, T.seat, 'tickets.example/booking/seat', null, page.seat]],
+  [[5, T.obs, '127.0.0.1:14900', 'observer.png'], [4, T.human, 'deviceandbrowserinfo.com', 'deviceandbrowserinfo.png'], [1, T.tk, 'tickets.example/concert', null, page.list], [2, T.seat, 'tickets.example/booking/seat', null, page.seat]],
+];
+sets.push([[1, T.obs, '127.0.0.1:14900', 'observer.png'], [3, T.scan, 'browserscan.net/bot-detection', 'browserscan.png'], [4, T.human, 'deviceandbrowserinfo.com', 'deviceandbrowserinfo.png'], [2, T.seat, 'tickets.example/booking/seat', null, page.seat]]);
+const qs = new URLSearchParams(location.search);
+const set = sets[qs.has('set') ? Number(qs.get('set')) : 3];
+set.forEach(([s, t, u, im, html], i) => chrome({ x: X0 + i * AW * .13, y: TOP + i * AH * .11, w: AW * .6, h: AH * .62, slot: s, tabs: t, url: u, img: im, html, z: 5 + i }));
+
+// 작업표시줄 (윈도우 11)
+const ico = {
+  start: '<svg viewBox="0 0 24 24" width="22" height="22"><defs><linearGradient id="ws" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#5fd3ff"/><stop offset="1" stop-color="#1a8cff"/></linearGradient></defs><rect x="2" y="2" width="9.6" height="9.6" rx="1" fill="url(#ws)"/><rect x="12.4" y="2" width="9.6" height="9.6" rx="1" fill="url(#ws)"/><rect x="2" y="12.4" width="9.6" height="9.6" rx="1" fill="url(#ws)"/><rect x="12.4" y="12.4" width="9.6" height="9.6" rx="1" fill="url(#ws)"/></svg>',
+  search: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="#cfd4de" stroke-width="1.6"><circle cx="6.8" cy="6.8" r="4.8"/><path d="M10.4 10.4L14 14" stroke-linecap="round"/></svg>',
+  explorer: '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M2 6.5A1.5 1.5 0 0 1 3.5 5h5l2 2h10A1.5 1.5 0 0 1 22 8.5V18a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 18z" fill="#f4b400"/><path d="M2 9h20v9a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 18z" fill="#ffcf40"/></svg>',
+  chrome: '<svg viewBox="0 0 48 48" width="24" height="24"><circle cx="24" cy="24" r="22" fill="#db4437"/><path d="M43 13A22 22 0 0 1 24 46l9.5-16.5z" fill="#fbbc05"/><path d="M24 46A22 22 0 0 1 5 13l9.5 16.5z" fill="#0f9d58"/><circle cx="24" cy="24" r="10" fill="#fff"/><circle cx="24" cy="24" r="7.5" fill="#4285f4"/></svg>',
+  terminal: '<svg viewBox="0 0 24 24" width="24" height="24"><rect x="2" y="3" width="20" height="18" rx="3" fill="#2b2d33"/><rect x="2" y="3" width="20" height="4" rx="2" fill="#3b3e46"/><path d="M6 11l3 2.5L6 16" stroke="#e5e7eb" stroke-width="1.6" fill="none" stroke-linecap="round" stroke-linejoin="round"/><path d="M11 16h6" stroke="#e5e7eb" stroke-width="1.6" stroke-linecap="round"/></svg>',
+  code: '<svg viewBox="0 0 24 24" width="24" height="24"><path d="M17 2l5 2.5v15L17 22 7.5 13.5 3.5 17 2 16V8l1.5-1 4 3.5z" fill="#2489ca"/><path d="M17 6.5v11l-7-5.5z" fill="#fff" opacity=".9"/></svg>',
+  wifi: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"><path d="M1.8 6.2a8.8 8.8 0 0 1 12.4 0"/><path d="M4.5 9a5 5 0 0 1 7 0"/><circle cx="8" cy="12.3" r="1.1" fill="#fff" stroke="none"/></svg>',
+  vol: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"><path d="M2 6h2.6L8 3v10L4.6 10H2z" fill="#fff"/><path d="M10.5 5.5a3.6 3.6 0 0 1 0 5M12.4 3.8a6 6 0 0 1 0 8.4" stroke-linecap="round"/></svg>',
+  bat: '<svg viewBox="0 0 20 12" width="20" height="12"><rect x=".8" y=".8" width="16" height="10.4" rx="2.2" fill="none" stroke="#fff" stroke-width="1.2"/><rect x="2.6" y="2.6" width="10.5" height="6.8" rx="1" fill="#fff"/><rect x="17.6" y="4" width="1.8" height="4" rx=".8" fill="#fff"/></svg>',
+  bell: '<svg viewBox="0 0 16 16" width="15" height="15" fill="none" stroke="#fff" stroke-width="1.3"><path d="M4 11V7a4 4 0 0 1 8 0v4l1.2 1.2H2.8z" stroke-linejoin="round"/><path d="M6.5 13.6a1.6 1.6 0 0 0 3 0"/></svg>',
+  up: '<svg viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="#fff" stroke-width="1.5" stroke-linecap="round"><path d="M4 10l4-4 4 4"/></svg>',
+  sun: '<svg viewBox="0 0 24 24" width="26" height="26"><circle cx="12" cy="12" r="5" fill="#fbbf24"/><g stroke="#fbbf24" stroke-width="1.8" stroke-linecap="round"><path d="M12 2.5v2.5M12 19v2.5M2.5 12H5M19 12h2.5M5.3 5.3l1.8 1.8M16.9 16.9l1.8 1.8M5.3 18.7l1.8-1.8M16.9 7.1l1.8-1.8"/></g></svg>',
+};
+const slotIc = Array.from({ length: 5 }, (_, i) => `<div class="tb-ic run ${i === 1 ? 'act' : ''}"><span class="sd" style="color:${lighten(COLORS[i], i === 0 ? .4 : .22)}">${seg(i + 1, .12)}</span></div>`).join('');
+add(`<div class="tbar">
+  <div class="tb-left">${ico.sun}<div><b style="font-weight:600">4°C</b><br><span style="opacity:.75">대체로 맑음</span></div></div>
+  <div class="tb-mid"><div class="tb-ic">${ico.start}</div><div class="tb-search">${ico.search}<span>검색</span></div><div class="tb-ic">${ico.explorer}</div><div class="tb-ic run">${ico.chrome}</div><div class="tb-ic run">${ico.terminal}</div><div class="tb-ic run">${ico.code}</div>${slotIc}</div>
+  <div class="tb-right"><div class="tray">${ico.up}</div><div class="tray" style="font-size:12px">한</div><div class="tray">${ico.wifi}${ico.vol}${ico.bat}</div><div class="clock">오후 3:42<br>2026-11-30</div><div class="tray">${ico.bell}</div></div>
+</div>`);
+
+// 제목 (왼쪽 유리판)
+add(`<div class="panel" style="top:${TOP + 26}px"><h1 class="brand">CDP<span>M</span></h1><div class="tag">Real Chrome windows for Claude Code agents, addressed by slot number.</div><ul class="pts"><li>Numbered Chrome slots, shared by every session</li><li>Watch all slots live with the Observer</li><li>Plain Chrome over CDP, no webdriver flag</li></ul></div>`);
+</script>
+</body></html>

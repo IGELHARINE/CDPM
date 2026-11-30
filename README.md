@@ -24,7 +24,7 @@ Nine subagents on slots 11-19 (headless). Slots 11-18 each read a GitHub reposit
 
 ## Bot detection
 
-Driven by CDPM, a windowed slot passes the common automation checks: Ticketlink, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro and a Cloudflare challenge (tested 2026-11-30, Chrome 158). A Cloudflare Turnstile checkbox is still shown, and headless slots are detected because Chrome puts `HeadlessChrome` in the user agent. Full results: [docs/bot-detection.md](docs/bot-detection.md).
+Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
 
 ![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png)
 

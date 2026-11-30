@@ -24,7 +24,7 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 ## 봇 탐지 시험
 
-CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 티켓링크, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare 챌린지 (2026-11-30, Chrome 158). Cloudflare Turnstile의 "사람인지 확인" 칸은 여전히 뜨고, 창 없는 슬롯은 Chrome이 User-Agent에 `HeadlessChrome`을 넣어서 탐지됩니다. 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
+CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 국내 대형 티켓 예매 사이트, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare 챌린지 (2026-11-30, Chrome 158). 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
 
 ![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png)
 

@@ -16,6 +16,10 @@
   .cap { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 11px 14px; }
   .name { font-weight: 700; font-size: 15px; }
   .ok { font-size: 13px; font-weight: 700; color: #4ade80; background: rgba(74,222,128,.12); border: 1px solid rgba(74,222,128,.35); border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
+  .shot.txt { box-sizing: border-box; background: #0f1420; display: grid; grid-template-columns: 1fr 1fr; gap: 14px; padding: 22px; color: #c9d3e6; }
+  .shot.txt b { display: block; color: #fff; font-size: 17px; margin-bottom: 12px; }
+  .shot.txt span { display: block; font-size: 13px; color: #8792a8; }
+  .shot.txt i { display: block; font-style: normal; font-size: 22px; font-weight: 700; color: #4ade80; margin-bottom: 12px; }
   .foot { margin-top: 22px; color: #8792a8; font-size: 14px; }
 </style>
 </head>
@@ -24,14 +28,14 @@
   <h1>CDP<span>M</span> vs. bot detection</h1>
   <div class="sub">Windowed slot · Chrome 158 on macOS · driven by CDPM over CDP · tested 2026-11-30</div>
   <div class="grid">
-    <div class="t"><div class="shot"><img src="bot-tests/ticketlink-search.png"></div><div class="cap"><span class="name">Ticketlink</span><span class="ok">Loads normally</span></div></div>
+    <div class="t"><div class="shot txt"><div><b>Fingerprint Pro</b><span>Bot</span><i>Not detected</i><span>Browser tampering</span><i>Not detected</i></div><div><b>CreepJS</b><span>Headless</span><i>0%</i><span>Stealth</span><i>0%</i></div></div><div class="cap"><span class="name">Fingerprint Pro · CreepJS</span><span class="ok">Not detected</span></div></div>
     <div class="t"><div class="shot"><img src="bot-tests/sannysoft.png"></div><div class="cap"><span class="name">bot.sannysoft.com</span><span class="ok">All checks passed</span></div></div>
     <div class="t"><div class="shot"><img src="bot-tests/rebrowser.png"></div><div class="cap"><span class="name">rebrowser bot-detector</span><span class="ok">17 green · 0 red</span></div></div>
     <div class="t"><div class="shot"><img src="bot-tests/browserscan.png"></div><div class="cap"><span class="name">BrowserScan</span><span class="ok">Normal</span></div></div>
     <div class="t"><div class="shot"><img src="bot-tests/deviceandbrowserinfo.png"></div><div class="cap"><span class="name">deviceandbrowserinfo</span><span class="ok">You are human</span></div></div>
     <div class="t"><div class="shot"><img src="bot-tests/cf-challenge.png"></div><div class="cap"><span class="name">Cloudflare challenge</span><span class="ok">Passed, no click</span></div></div>
   </div>
-  <div class="foot">Also: Fingerprint Pro playground — Bot: not detected, Browser tampering: not detected · CreepJS — 0% headless, 0% stealth. Full results and the failures (headless mode, Turnstile checkbox) in docs/bot-detection.md.</div>
+  <div class="foot">Also: a major Korean ticket-booking site loads normally (home, category, search). Full results in docs/bot-detection.md.</div>
 </div>
 </body>
 </html>
