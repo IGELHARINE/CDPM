@@ -11,7 +11,7 @@ import { readRegistry } from '../registry/store.js';
 import { canReopen } from './site.js';
 
 /** 관제 화면에서 한 일을 에이전트에게 알릴 때의 보낸 이 */
-export const WATCH_AGENT = 'user (watch)';
+export const WATCH_AGENT = 'user (observer)';
 
 export interface MoveRequest {
   from: number;
@@ -80,7 +80,7 @@ export async function moveTab(req: MoveRequest): Promise<MoveResult> {
     }
     if (!gone) notes.push("The original tab didn't close (the page may be blocking it). Close it yourself.");
 
-    const tell = `The user moved tab ${tabName} "${title}" from slot ${from} to slot ${to} with the watch screen (the address only; no login or data was carried).`;
+    const tell = `The user moved tab ${tabName} "${title}" from slot ${from} to slot ${to} with the observer (the address only; no login or data was carried).`;
     await sendMessage(from, WATCH_AGENT, `${tell} It is no longer in this slot: don't look for it here. If your task needs that page, tell the user.`, null).catch(() => undefined);
     await sendMessage(to, WATCH_AGENT, `${tell} It is a new tab in this slot now (${page.url}); check browser_tabs for its ID.`, null).catch(() => undefined);
     return done({ status: 'moved', message: `Moved "${title}" to slot ${to}.`, notes, newTargetId: newId });

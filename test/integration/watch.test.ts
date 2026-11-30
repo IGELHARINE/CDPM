@@ -116,7 +116,7 @@ describe('관제: 탭을 다른 슬롯으로 넘기기', () => {
       // 다른 웹 페이지가 주소를 돌려 이 서버를 부르는 경우 (Host가 다르다)
       const viaOtherName = await new Promise<number>((resolve) => { const r = http.request({ host: '127.0.0.1', port: w.port, path: '/', headers: { Host: 'evil.example' } }, (res) => { res.resume(); resolve(res.statusCode ?? 0); }); r.end(); });
       assert.equal(viaOtherName, 403);
-      assert.match(await (await fetch(url)).text(), /CDPM Watch/);
+      assert.match(await (await fetch(url)).text(), /CDPM Observer/);
       const { targetId, page } = await open(A, `${base}/login?u=carol`);
       page.close();
       // 한 줄 연결로 탭 목록과 화면이 온다

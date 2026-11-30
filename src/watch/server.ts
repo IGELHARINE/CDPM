@@ -1,4 +1,4 @@
-// 관제 화면 서버 (`cdpm watch`). MCP 서버와 따로 도는 작은 웹 서버다.
+// 관제 화면(옵저버) 서버 (`cdpm observe`). MCP 서버와 따로 도는 작은 웹 서버다.
 //  - 슬롯 Chrome의 디버깅 포트에 직접 붙어 탭 화면을 받아, 보는 페이지에 한 줄 연결(SSE)로 흘려보낸다.
 //  - 관제 화면에서 누른 것(탭 닫기·넘기기·슬롯 멈추기 등)은 AI를 거치지 않고 여기서 Chrome에 바로 시킨다.
 //    에이전트에게는 슬롯 메시지로 "사용자가 이렇게 했다"고만 알린다.
@@ -212,7 +212,8 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     };
     const shoot = async (big: boolean) => {
       t.shotAt = Date.now();
-      const shot = await conn.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: big ? 60 : 40 }, 5000).catch(() => undefined);
+      // 화질: 작은 칸 90, 크게 볼 때 95 (예전 40/60은 줄인 화면의 글자가 뭉개졌다. 이 PC 안에서만 오가므로 크기는 부담이 적다)
+      const shot = await conn.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: big ? 95 : 90 }, 5000).catch(() => undefined);
       if (shot?.data) { t.failAt = undefined; deliver(slot, t, shot.data); } else t.failAt = Date.now();
     };
     while (t.watching && !conn.closed) {
@@ -250,7 +251,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
         if (t.casting !== width) {
           await castOff();
           t.casting = width;
-          await conn.send('Page.startScreencast', { format: 'jpeg', quality: big ? 70 : 50, maxWidth: width, maxHeight: width, everyNthFrame: 1 }, 3000).catch(() => undefined);
+          await conn.send('Page.startScreencast', { format: 'jpeg', quality: big ? 95 : 90, maxWidth: width, maxHeight: width, everyNthFrame: 1 }, 3000).catch(() => undefined);
         }
         // 녹화 스트림은 화면이 바뀔 때만 그림을 준다. 가만히 있는 페이지, 다른 창에 가려진 창, 창 없이 켠 슬롯은
         // 한 장도 안 올 수 있어서(칸이 검게 남는다), 스트림이 조용하면 가끔 직접 한 장 찍는다. 같은 그림이면 보내지 않는다.
@@ -259,7 +260,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
         const every = t.same >= 5 ? SLOW_MS * 2 : SLOW_MS;
         if (now - (t.castAt ?? 0) > SLOW_MS && now - (t.shotAt ?? 0) > (t.last ? every : 0)) {
           t.shotAt = now;
-          const shot = await conn.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: big ? 60 : 40 }, 5000).catch(() => undefined);
+          const shot = await conn.send<{ data: string }>('Page.captureScreenshot', { format: 'jpeg', quality: big ? 95 : 90 }, 5000).catch(() => undefined);
           if (shot?.data && Date.now() - (t.castAt ?? 0) > SLOW_MS) deliver(slot, t, shot.data);
         }
       }
@@ -332,7 +333,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       }
       // Chrome 권한 요청 말풍선 ("이 기기의 다른 앱 및 서비스에 액세스" 등, Windows 창 모드만).
       // 같은 사이트 탭이 여럿이면(팝업 등) 어느 탭 것인지 맞출 수 없어서(실측) 탭에 붙이지 않고 슬롯에 따로 한 칸으로 보여 준다
-      if (pages && !rec?.headless) for (const b of permissionBubbles(no, hostsOf(info.tabs.map((x) => x.url)))) {
+      if (pages && !rec?.headless && anyWants(no)) for (const b of permissionBubbles(no, hostsOf(info.tabs.map((x) => x.url)))) {
         const d = bubbleInfo.get(b.key);
         (info.bubbles ??= []).push({ key: b.key, title: b.title, ...(d ? { texts: d.texts, buttons: d.buttons } : {}) });
         // 말풍선 안의 글은 한 번만 읽는다 (PowerShell, 약 0.6초). 다 읽으면 다시 보낸다
@@ -343,7 +344,8 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       info.tabs.sort((a, b) => a.seq - b.seq);
       // 창 모드: 크롬 탭 줄의 실제 순서로 다시 놓는다 (macOS는 접근성, Windows는 UI 자동화로 읽음. 제목으로 맞추고,
       // Chrome이 붙이는 " - 메모리 사용량 - …" 같은 덧말은 앞부분으로 비교)
-      if ((process.platform === 'darwin' || process.platform === 'win32') && pages && !rec?.headless && rec?.pid) {
+      // 그 슬롯을 지금 보는 사람이 있을 때만 읽는다 (관제를 끈 슬롯·접은 슬롯은 건드리지 않는다)
+      if ((process.platform === 'darwin' || process.platform === 'win32') && pages && !rec?.headless && rec?.pid && anyWants(no)) {
         const st = strips.get(no);
         if ((!st || Date.now() - st.at > 3000) && !st?.reading) {
           strips.set(no, { at: st?.at ?? 0, tabs: st?.tabs ?? [], reading: true });
@@ -371,6 +373,12 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
         }
       }
       // 탭 줄을 못 읽는 경우(창 없는 슬롯, 접근성 권한 없음): 화면에 보이는 탭에 별표, 하나도 안 보이면 마지막으로 앞에 있던 탭
+      // 창 없는(headless) 슬롯: 탭이 모두 '보이는 상태'로 나와 별이 다 켜진다 → 가장 최근에 앞으로 나온 탭 하나만
+      // (Chrome이 주는 탭 목록은 최근에 앞에 있던 순이다)
+      if (!frontFromStrip && rec?.headless && pages?.length) {
+        const top = info.tabs.find((x) => x.targetId === pages![0].id);
+        if (top) { top.front = true; frontFromStrip = true; }
+      }
       if (!frontFromStrip) {
         const visible = info.tabs.filter((x) => x.hidden === false && !x.print);
         if (visible.length) { for (const x of visible) x.front = true; lastFront.set(no, visible[0].targetId); }
@@ -381,7 +389,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     // macOS: 권한 요청 말풍선은 접근성으로 읽는다 (창 모드 슬롯 전부를 한 번에). Windows는 위에서 슬롯마다 창 제목으로 찾는다
     if (process.platform === 'darwin') {
       const bySlot = new Map<number, SlotInfo>();
-      for (const info of out) { const pid = reg.slots[String(info.no)]?.pid; if (pid && info.running && !info.headless) bySlot.set(pid, info); }
+      for (const info of out) { const pid = reg.slots[String(info.no)]?.pid; if (pid && info.running && !info.headless && anyWants(info.no)) bySlot.set(pid, info); }
       if (bySlot.size) {
         const found = await macPermissionBubbles([...bySlot.keys()], (pid) => hostsOf(bySlot.get(pid)!.tabs.map((x) => x.url))).catch(() => []);
         for (const b of found) (bySlot.get(b.pid)!.bubbles ??= []).push({ key: b.key, title: b.title, texts: b.texts, buttons: b.buttons });
@@ -428,7 +436,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       } finally {
         b.close();
       }
-      await sendMessage(slot, WATCH_AGENT, `The user closed tab ${id} "${title}" with the watch screen. If your task needs that page, tell the user.`, null).catch(() => undefined);
+      await sendMessage(slot, WATCH_AGENT, `The user closed tab ${id} "${title}" with the observer. If your task needs that page, tell the user.`, null).catch(() => undefined);
       note({ at: new Date().toISOString(), slot, tab: id.replace(/[[\]]/g, ''), who: 'you', what: 'closed tab', title });
       return 'Tab closed.';
     }
@@ -455,7 +463,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     if (action === 'close') {
       // 슬롯 브라우저 전체를 끈다: 정상 종료를 부탁하고, 포트가 닫히고 프로세스가 끝날 때까지 기다린다.
       // 그래도 본체 프로세스가 남아 있으면(먹통 등) 그 프로세스만 강제로 끝내 메모리를 남기지 않는다. 로그인은 프로필에 남는다.
-      await sendMessage(slot, WATCH_AGENT, `The user closed slot ${slot} (its whole browser) with the watch screen. Its tabs are gone; don't use this slot unless the user launches it again.`, null).catch(() => undefined);
+      await sendMessage(slot, WATCH_AGENT, `The user closed slot ${slot} (its whole browser) with the observer. Its tabs are gone; don't use this slot unless the user launches it again.`, null).catch(() => undefined);
       let forced = false;
       await withSlotLock(slot, async () => {
         const b = await browserOf(slot).catch(() => undefined);
@@ -477,7 +485,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       if (!/^(https?:|file:|about:blank$)/i.test(url)) throw new Error('Only http(s) addresses can be opened.');
       const b = await browserOf(slot);
       try { await b.send('Target.createTarget', { url, background: true }, 8000); } finally { b.close(); }
-      await sendMessage(slot, WATCH_AGENT, `The user opened a new tab in this slot with the watch screen: ${url}`, null).catch(() => undefined);
+      await sendMessage(slot, WATCH_AGENT, `The user opened a new tab in this slot with the observer: ${url}`, null).catch(() => undefined);
       return `Opened a new tab in slot ${slot}.`;
     }
     throw new Error('Unknown action.');

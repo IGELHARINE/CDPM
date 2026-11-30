@@ -1,8 +1,8 @@
-// `cdpm watch`: 관제 화면을 띄운다.
-//   cdpm watch              켜져 있는 슬롯 전부
-//   cdpm watch 1 2          1번·2번 슬롯만
-//   cdpm watch 1 2 --cols 4 한 줄에 4칸
-//   cdpm watch --stop       관제 서버 끄기
+// `cdpm observe`: 관제 화면(옵저버)을 띄운다. (예전 이름 cdpm watch)
+//   cdpm observe              켜져 있는 슬롯 전부
+//   cdpm observe 1 2          1번·2번 슬롯만
+//   cdpm observe 1 2 --cols 4 한 줄에 4칸
+//   cdpm observe --stop       관제 서버 끄기
 // 서버는 따로 떨어진 프로세스로 띄우고 이 명령은 주소만 알려 주고 끝난다 (에이전트가 실행해도 기다리지 않게).
 // 이미 떠 있으면 다시 띄우지 않고 그 주소를 연다. 아무도 안 보면 10분 뒤 서버가 스스로 끝난다.
 import { spawn } from 'node:child_process';
@@ -31,7 +31,7 @@ export async function watchCommand(args: string[]): Promise<void> {
   if (args.includes('--serve')) {
     // 서버 본체 (떨어진 프로세스에서 이 모양으로 불린다)
     const w = await startWatchServer(port);
-    // cdpm watch --stop 등으로 끝낼 때 정리하고 끝낸다 (탭 줄·권한 요청 읽기 도우미를 남기지 않게)
+    // cdpm observe --stop 등으로 끝낼 때 정리하고 끝낸다 (탭 줄·권한 요청 읽기 도우미를 남기지 않게)
     for (const sig of ['SIGTERM', 'SIGINT', 'SIGHUP'] as const) process.on(sig, () => w.close(true));
     return;
   }
@@ -50,7 +50,7 @@ export async function watchCommand(args: string[]): Promise<void> {
   const valued = new Set(['--cols', '--port']);
   const slots = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? '')).map(Number).filter(isValidSlot);
   if (!(await alive(port))) {
-    spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), 'watch', '--serve', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), 'observe', '--serve', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     let up = false;
     for (let i = 0; i < 40 && !up; i++) { await new Promise((r) => setTimeout(r, 150)); up = await alive(port); }
     if (!up) throw new Error(`관제 화면 서버를 띄우지 못했어요 (포트 ${port}). 다른 프로그램이 그 포트를 쓰고 있으면 --port로 바꿔 주세요.`);

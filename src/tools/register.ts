@@ -113,7 +113,7 @@ function dialogsOf(slot: number, tabs: TabView[]): Map<string, DialogInfo> {
 /** 에이전트마다 마지막으로 보여준 탭 목록 (슬롯:에이전트 → 목록 요약). 바뀐 게 없으면 머리말을 한 줄로 줄인다. */
 /** 낡은 버전으로 돌고 있다는 안내를 이미 본 에이전트 */
 const outdatedTold = new Set<string>();
-/** 관제 화면(cdpm watch)을 이 서버 세션에서 이미 알려 줬는지 (여러 슬롯을 켤 때 한 번만 알린다) */
+/** 관제 화면(옵저버, cdpm observe)을 이 서버 세션에서 이미 알려 줬는지 (여러 슬롯을 켤 때 한 번만 알린다) */
 let watchTipShown = false;
 const lastTabList = new Map<string, { per: Map<string, string>; blockSig: string }>();
 
@@ -481,7 +481,7 @@ export function registerTools(server: McpServer) {
     let msg = lines.join('\n');
     if (anyLaunched && targets.length > 1 && !watchTipShown) {
       watchTipShown = true;
-      msg += '\n[Tip, once] The user can watch these slots live on one page with `cdpm watch` (they can also move, reload or close tabs there). Mention it in one short line; don\'t open it unless they ask.';
+      msg += '\n[Tip, once] The user can observe these slots live on one page with `cdpm observe` (they can also move, reload or close tabs there). Mention it in one short line; don\'t open it unless they ask.';
     }
     if (anyLaunched && picked) {
       msg += targets.length === 1 ? '\nNo number given; picked the lowest free slot.' : '\nNo numbers given; picked free slots, lowest first.';
@@ -1132,7 +1132,7 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
 - Start Chrome with browser_launch only when the user asks. Other tools never start a closed slot. "Start one" with no number → omit slot (lowest free slot).
 - The user decides windowed (visible) vs headless (hidden): headless: true only if they say "headless", "hidden" or "no window"; false for "visible window" or "headful". If unstated, don't guess; ask first (once for multiple slots).
 - Browser: always Chrome unless the user names another Chromium browser for a slot ("브레이브로 켜", "open 2 in Edge") → pass browser. Mixed slots (1 Brave, 2 Chrome) are fine.
-- Watch screen: when the user runs several slots, mention once (one short line, not every time) that they can watch them live with \`cdpm watch\`; don't open it unless asked.
+- Observer: when the user runs several slots, mention once (one short line, not every time) that they can observe them live with \`cdpm observe\`; don't open it unless asked.
 - If the start page is known, pass url (same for all slots) or urls (per slot) to browser_launch so it opens right away (no separate navigation step for subagents).
 - Different jobs on multiple slots (e.g. "open 3, one for Naver, one for Daum…", "log in on 1 and open another site on 2") run in parallel by default: main only calls browser_launch once (slots/count, start URLs url/urls), then immediately hands each slot to its own subagent. Subagents do everything from the first navigation (main doesn't pre-navigate slots). Call the Agent tool several times in one message, all with run_in_background: true (don't launch one at a time or wait for earlier ones). Keep subagent prompts to 1-3 lines: slot number, agent name (e.g. "naver-agent", passed as agent on every tool), and the task. cdpm-browser already knows CDPM usage and rules (login detection, signaling, minimal waiting), so don't re-explain (long prompts cost time). Use subagent_type "cdpm-browser" (CDPM-specific subagent, fast start) if available. At most 20 subagents run at once; with more than 20 slots, launch 20 first and the rest as they finish. Main never works through slots serially, unless the user asks for sequential order.
 - Different jobs on tabs within one slot (e.g. "log in on slot 1's first tab, do X on another site in the second tab") are split per tab just like slots: one subagent per tab (main doesn't hop between tabs). Each uses only its tab number or opens its own with browser_tab_new, with a distinct agent name per tab (e.g. "slot1-tab1"). Same slot, so the one-agent-one-slot rule doesn't apply, and actions queue per tab and run concurrently. If a tab's job needs another to finish first (e.g. only works after login), its agent waits with slot_inbox(wait) and the other notifies with slot_send as soon as it's done (login carries over to other tabs: same profile).
