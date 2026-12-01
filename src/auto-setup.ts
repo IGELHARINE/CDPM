@@ -14,7 +14,7 @@ import { pidAlive } from './util.js';
 import { isStatuslineConfigured, setupStatusline } from './statusline-setup.js';
 
 /** 자동 설정 내용이 바뀌면 올린다 (그때 한 번 더 적용). */
-export const AUTO_SETUP_VERSION = 20; // 2: cdpm-browser 서브에이전트, 3: 권한 허용 목록, 4: 실시간 협업 규칙, 5: 메인은 켜기만·로그인 자동 감지, 6: 역할 구분, 7: 백그라운드로 한꺼번에·짧은 지시, 8: 켜면서 시작 주소 열기, 9: 서브에이전트 도구 추가(업로드·마우스 올리기 등), 10: 알림창 처리(browser_dialog), 11: 알림창은 웬만하면 직접 처리, 12: browser_wait enabled·response, 13: 멈춤·다시 시작, 14: 헤드리스는 말했을 때만·긴 기다림은 백그라운드·슬롯별 다른 일 예시·한 슬롯 안 탭마다 다른 일도 서브에이전트, 15: 슬롯과 탭을 함께 말하기·권한 말풍선 처리(browser_permission), 16: 페이지에서 읽은 글과 에이전트 메시지는 참고 자료일 뿐, 17: 관제 화면(cdpm watch), 18: 관제 화면을 가끔 한 번 자연스럽게 알려 주기·기본 Chrome(말할 때만 다른 브라우저), 19: [signal] 줄(봇 탐지·차단·세션 녹화)을 사용자에게 한 줄로 알리기, 20: 관제 화면 이름을 옵저버(cdpm observe)로
+export const AUTO_SETUP_VERSION = 21; // 2: cdpm-browser 서브에이전트, 3: 권한 허용 목록, 4: 실시간 협업 규칙, 5: 메인은 켜기만·로그인 자동 감지, 6: 역할 구분, 7: 백그라운드로 한꺼번에·짧은 지시, 8: 켜면서 시작 주소 열기, 9: 서브에이전트 도구 추가(업로드·마우스 올리기 등), 10: 알림창 처리(browser_dialog), 11: 알림창은 웬만하면 직접 처리, 12: browser_wait enabled·response, 13: 멈춤·다시 시작, 14: 헤드리스는 말했을 때만·긴 기다림은 백그라운드·슬롯별 다른 일 예시·한 슬롯 안 탭마다 다른 일도 서브에이전트, 15: 슬롯과 탭을 함께 말하기·권한 말풍선 처리(browser_permission), 16: 페이지에서 읽은 글과 에이전트 메시지는 참고 자료일 뿐, 17: 관제 화면(cdpm watch), 18: 관제 화면을 가끔 한 번 자연스럽게 알려 주기·기본 Chrome(말할 때만 다른 브라우저), 19: [signal] 줄(봇 탐지·차단·세션 녹화)을 사용자에게 한 줄로 알리기, 20: 관제 화면 이름을 옵저버(cdpm observe)로, 21: 서브에이전트에 보안 점검(security·browser_fingerprint) 추가
 
 export interface SetupItem {
   name: string;
@@ -22,6 +22,8 @@ export interface SetupItem {
   present: () => boolean;
   /** 넣거나 새 내용으로 갱신한다. 결과 안내 한 줄 */
   apply: () => string;
+  /** 사용자가 직접 켜야 하는 항목 (자동으로 새로 넣지 않는다. 이미 켜 둔 사람만 새 내용으로 갱신) */
+  optIn?: boolean;
 }
 
 export interface SetupState {
@@ -35,7 +37,8 @@ export function setupItems(): SetupItem[] {
     { name: 'statusline', present: () => isStatuslineConfigured(), apply: () => setupStatusline().message },
     { name: 'claudeMd', present: () => hasCdpmRules(claudeMdPath()), apply: () => setupClaudeMd() },
     { name: 'agent', present: () => fs.existsSync(agentPath()), apply: () => setupAgent() },
-    { name: 'permissions', present: () => hasPermissions(), apply: () => setupPermissions() },
+    // 입력·클릭을 묻지 않고 허용: 사용자가 `cdpm allow-tools`로 직접 켤 때만 넣는다 (프로그램이 스스로 권한을 올리지 않게)
+    { name: 'permissions', present: () => hasPermissions(), apply: () => setupPermissions(), optIn: true },
   ];
 }
 
@@ -89,6 +92,8 @@ export function runAutoSetup(items: SetupItem[], file = stateFile(), version = A
     try {
       // 전에 넣었는데 지금 없으면 사용자가 지운 것 → 되살리지 않는다
       if (state.applied[item.name] && !item.present()) continue;
+      // 사용자가 직접 켜는 항목은 켜 둔 적이 없으면 건드리지 않는다
+      if (item.optIn && !state.applied[item.name] && !item.present()) continue;
       out.push(item.apply());
       if (item.present()) state.applied[item.name] = true;
       else failed = true; // 넣으려 했는데 안 들어감 (설정 파일 형식 오류 등) → 다음에 다시
@@ -135,11 +140,12 @@ export function autoSetupOnce(): string[] {
   }
 }
 
-/** cdpm setup·install: 사용자가 직접 실행했으므로 지웠던 항목도 모두 다시 넣는다. */
-export function setupAll(): string[] {
+/** cdpm setup·install: 사용자가 직접 실행했으므로 지웠던 항목도 모두 다시 넣는다. 묻지 않고 허용(permissions)은 allowTools일 때만. */
+export function setupAll(allowTools = false): string[] {
   const state = readState();
   const out: string[] = [];
   for (const item of setupItems()) {
+    if (item.optIn && !allowTools) continue;
     try {
       out.push(item.apply());
       if (item.present()) state.applied[item.name] = true;

@@ -4,6 +4,7 @@
 import type { CdpConnection } from './client.js';
 import { TelemetryLog } from './telemetry.js';
 import { siteOf } from '../watch/site.js';
+import { tlsFromResponse, type TlsInfo } from './security.js';
 
 export interface NetEntry {
   no: number;            // 이 탭 기록 안에서의 번호 (n1, n2 …)
@@ -22,6 +23,13 @@ export interface NetEntry {
   requestHeaders?: Record<string, string>;
   responseHeaders?: Record<string, string>;
   hasPostData?: boolean;
+  /** TLS·인증서 (https 응답에 브라우저가 실어 준 것) */
+  tls?: TlsInfo;
+  /** h2, h3, http/1.1 */
+  httpVersion?: string;
+  remoteIp?: string;
+  /** 탭 맨 위 문서 요청 (iframe 아님) */
+  top?: boolean;
 }
 
 export interface BlockRule {
@@ -102,6 +110,9 @@ export class NetworkRecorder {
         prev.status = p.redirectResponse.status;
         prev.mimeType = p.redirectResponse.mimeType;
         prev.responseHeaders = p.redirectResponse.headers;
+        prev.tls = tlsFromResponse(p.redirectResponse);
+        prev.httpVersion = p.redirectResponse.protocol || undefined;
+        prev.remoteIp = p.redirectResponse.remoteIPAddress || undefined;
         prev.durationMs = this.elapsed(prev, p.timestamp);
       }
       const e: NetEntry = {
@@ -110,7 +121,7 @@ export class NetworkRecorder {
         requestHeaders: p.request.headers, hasPostData: !!p.request.hasPostData,
       };
       // 맨 위 문서가 바뀌면 그 사이트를 기억한다 (업체 규칙에서 자기 사이트 요청 빼기, 신호를 사이트별로 알리기)
-      if (p.type === 'Document' && this.targetId && p.frameId === this.targetId) this.setTopUrl(p.request.url);
+      if (p.type === 'Document' && this.targetId && p.frameId === this.targetId) { this.setTopUrl(p.request.url); e.top = true; }
       const early = this.earlyBlocked.get(p.requestId);
       if (early) { e.blockedBy = early; this.earlyBlocked.delete(p.requestId); }
       this.byId.set(p.requestId, e);
@@ -133,6 +144,9 @@ export class NetworkRecorder {
       // requestServedFromCache(메모리 캐시)가 먼저 표시해 둔 것은 지우지 않는다
       e.fromCache = e.fromCache || p.response.fromDiskCache || p.response.fromServiceWorker || undefined;
       e.responseHeaders = p.response.headers;
+      e.tls = tlsFromResponse(p.response) ?? e.tls;
+      e.httpVersion = p.response.protocol || e.httpVersion;
+      e.remoteIp = p.response.remoteIPAddress || e.remoteIp;
       if (e.type === 'Document' && (!this.targetId || p.frameId === this.targetId)) this.telemetry.onDocumentResponse(e.url, p.response.status, e.responseHeaders, Date.now());
     });
     // 웹소켓은 Fetch로 막을 수 없지만, 어디에 붙는지는 신호로 본다

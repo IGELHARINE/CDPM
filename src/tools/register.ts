@@ -5,6 +5,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { describeRules, wildcard, type BlockRule, type NetEntry } from '../cdp/network.js';
 import { blockPatterns, telemetryReport, vendorsFor } from '../cdp/telemetry.js';
+import { securityReport, tlsDetailText } from '../cdp/security.js';
+import { fingerprintText, measureFingerprint } from '../cdp/fingerprint.js';
 import { siteOf } from '../watch/site.js';
 import { browserConnection, forgetSlotVisibility, knownDialog, onAgentForgotten, pageSession, touchAgent, type DialogInfo, type PageSession } from '../cdp/sessions.js';
 import { waitDownload } from '../cdp/downloads.js';
@@ -378,6 +380,18 @@ export function registerTools(server: McpServer) {
     const me = agent ?? DEFAULT_AGENT;
     const upd = updateNote();
     return textResult(`${parts.join('\n\n')}\n\n(your name: ${me})${upd ? `\n${upd}` : ''}`);
+  }));
+
+  server.registerTool('browser_fingerprint', {
+    title: 'TLS fingerprint check',
+    description: 'Measures how this slot looks to a server at the connection level: TLS fingerprint (JA4, JA3), HTTP/2 fingerprint (Akamai format) and User-Agent, read back from a public fingerprint-echo site (tls.peet.ws, then tls.browserleaks.com) and compared with regular desktop Chrome. ' +
+      'Opens a hidden tab in the slot and closes it afterwards (your tabs are untouched); each site has an 8 s limit, and if none answers it just says so. The echo site sees the slot\'s IP. Use when bot detection/blocking is in question or the user asks whether the slot looks like real Chrome.',
+    inputSchema: { slot: slotArg, agent: agentArg },
+  }, async ({ slot }) => guard(async () => {
+    await attachSlot(slot);
+    const browser = await browserConnection(slot);
+    const ver = await browser.send<{ userAgent?: string }>('Browser.getVersion', {}, 5000).catch(() => undefined);
+    return textResult(fingerprintText(slot, await measureFingerprint(browser), ver?.userAgent));
   }));
 
   server.registerTool('browser_launch', {
@@ -963,7 +977,7 @@ export function registerTools(server: McpServer) {
   // ---------- 네트워크 ----------
   server.registerTool('browser_network', {
     title: 'Network requests',
-    description: 'Tab network request list (newest at bottom), or with telemetry: true an analysis of detection/telemetry traffic. Records the latest 500 since CDPM first attached to the tab. Filter with filter (URL part), type (Document, XHR, Fetch, Script, Image, etc.), failed (failures only). For details pass the n-number to browser_network_detail.',
+    description: 'Tab network request list (newest at bottom), or with telemetry: true an analysis of detection/telemetry traffic, or with security: true a TLS/certificate overview. Records the latest 500 since CDPM first attached to the tab. Filter with filter (URL part), type (Document, XHR, Fetch, Script, Image, etc.), failed (failures only). For details pass the n-number to browser_network_detail.',
     inputSchema: {
       slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg,
       filter: z.string().optional().describe('Only requests whose URL contains this'),
@@ -971,8 +985,10 @@ export function registerTools(server: McpServer) {
       failed: z.boolean().optional().describe('Failed requests only'),
       limit: z.number().int().min(1).max(200).optional().describe('How many of the newest to show (default 40; listed oldest to newest)'),
       telemetry: z.boolean().optional().describe('Instead of the list: analysis of bot detection, blocks/challenges, session recording, analytics and other data-collection traffic seen on this tab'),
+      security: z.boolean().optional().describe('Instead of the list: the tab\'s security overview like the DevTools Security panel (main page TLS and certificate, every https origin, mixed content, obsolete TLS, weak ciphers, expiring or invalid certificates)'),
     },
   }, async (args) => onTab(args, 'view', null, async (s) => {
+    if (args.security) return { text: securityReport(s.network.list()) };
     if (args.telemetry) return { text: telemetryReport(s.network.telemetry, new Date(s.network.startedAt).toLocaleTimeString('en-GB', { hour12: false })) };
     let list = s.network.list();
     const total = list.length;
@@ -988,7 +1004,7 @@ export function registerTools(server: McpServer) {
 
   server.registerTool('browser_network_detail', {
     title: 'Network request detail',
-    description: 'Shows one request\'s headers, sent data and response body (start of it, if text). id is the n-number from browser_network.',
+    description: 'Shows one request\'s headers, sent data, security (TLS version, cipher, certificate subject/issuer/validity/names, CT) and response body (start of it, if text). id is the n-number from browser_network.',
     inputSchema: { slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, id: z.string().describe('Request number (e.g. "n12")'), body: z.boolean().optional().describe('Include response body (default true)') },
   }, async (args) => onTab(args, 'view', null, async (s) => {
     const e = s.network.find(args.id);
@@ -999,6 +1015,7 @@ export function registerTools(server: McpServer) {
       parts.push('', '[Sent data]', post ? truncate(post.postData, 5000) : '  (unavailable)');
     }
     parts.push('', '[Response headers]', headersText(e.responseHeaders));
+    parts.push('', '[Security]', tlsDetailText(e));
     if (args.body !== false && !e.failed && e.status !== undefined) parts.push('', '[Response body]', await responseBody(s, e));
     return { text: parts.join('\n') };
   }, { page: true }));
@@ -1137,6 +1154,8 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
 - Start Chrome with browser_launch only when the user asks. Other tools never start a closed slot. "Start one" with no number → omit slot (lowest free slot).
 - The user decides windowed (visible) vs headless (hidden): headless: true only if they say "headless", "hidden" or "no window"; false for "visible window" or "headful". If unstated, don't guess; ask first (once for multiple slots).
 - Browser: always Chrome unless the user names another Chromium browser for a slot ("브레이브로 켜", "open 2 in Edge") → pass browser. Mixed slots (1 Brave, 2 Chrome) are fine.
+- Permissions: CDPM does not add itself to Claude Code's permission allow list. If the user is asked to approve CDPM tool calls again and again (or auto mode keeps blocking typing/clicking), tell them once, in one line, that they can turn the prompts off with \`cdpm allow-tools\` (and back on with \`cdpm allow-tools --off\`); don't run it unless they ask.
+- Security: when the user asks whether a site is safe, about its certificate or TLS, or why a site blocks/challenges the slot (and on login or payment pages they ask you to check), check on your own: browser_network security: true on that tab (TLS, certificate, mixed content, problems), and when bot detection or blocking is involved also browser_fingerprint (how the slot's TLS/HTTP2 fingerprint looks to a server, compared with regular Chrome). Then give the user a short opinion in plain words: what is fine, what is risky, what to do.
 - Observer: when the user runs several slots, mention once (one short line, not every time) that they can observe them live with \`cdpm observe\`; don't open it unless asked.
 - If the start page is known, pass url (same for all slots) or urls (per slot) to browser_launch so it opens right away (no separate navigation step for subagents).
 - Different jobs on multiple slots (e.g. "open 3, one for Naver, one for Daum…", "log in on 1 and open another site on 2") run in parallel by default: main only calls browser_launch once (slots/count, start URLs url/urls), then immediately hands each slot to its own subagent. Subagents do everything from the first navigation (main doesn't pre-navigate slots). Call the Agent tool several times in one message, all with run_in_background: true (don't launch one at a time or wait for earlier ones). Keep subagent prompts to 1-3 lines: slot number, agent name (e.g. "naver-agent", passed as agent on every tool), and the task. cdpm-browser already knows CDPM usage and rules (login detection, signaling, minimal waiting), so don't re-explain (long prompts cost time). Use subagent_type "cdpm-browser" (CDPM-specific subagent, fast start) if available. At most 20 subagents run at once; with more than 20 slots, launch 20 first and the rest as they finish. Main never works through slots serially, unless the user asks for sequential order.

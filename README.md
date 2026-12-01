@@ -10,6 +10,8 @@ CDPM is an MCP server that keeps up to 99 Chrome instances ("slots") on fixed de
 
 It grew out of running several Claude agents against logged-in web apps at once, where the hard parts were not clicking buttons but sharing browsers between sessions, keeping them alive, and noticing when Chrome itself got in the way.
 
+**What it is for.** Letting your Claude Code agents do the browser work you would otherwise do by hand, in your own Chrome with your own accounts. You can watch every slot live and pause any of them, and everything CDPM changes on your machine is listed in [What happens automatically](#what-happens-automatically).
+
 ## Demo
 
 Five Claude Code subagents on headless slots 2-6, one per slot: a weather map, three.js 3D demos, news, maps and GitHub trending. The Observer shows every slot live on one page, with each agent's last action on its tile. Screenshot from a real run (all five finished in 2 min 31 s).
@@ -24,15 +26,16 @@ Five Claude Code subagents on headless slots 2-6, one per slot: a weather map, t
 
 ## Bot detection
 
-Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
+A slot is your regular Chrome, so sites see it as real Chrome. Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
 
 ![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130f)
 
 ## What is different
 
 - **Shared, numbered browsers.** Slot *N* listens on port `14049 + N` and keeps its profile in its own folder. Sessions don't own a browser; they address a slot. Two sessions can work in the same slot on different tabs: commands are queued per tab, so two agents typing into one tab don't interleave. This is covered by an integration test and by a long test where three sessions share one slot for 600 rounds without memory, tab or lock-file growth.
-- **Plain Chrome over CDP.** No Playwright or Puppeteer. Clicks and keys are sent with `Input.dispatch*Event`, so pages receive trusted events. Chrome is started without `--enable-automation`, so `navigator.webdriver` stays `false`. CDPM never calls `Runtime.enable`, and every script it runs to read the page lives in an isolated world the page cannot see; snapshots pierce shadow roots. That removes the usual automation fingerprints. It does not get you past rate limits or IP reputation: nine slots searching Google at the same moment will still get a CAPTCHA.
+- **Plain Chrome over CDP.** No Playwright or Puppeteer. Clicks and keys are sent with `Input.dispatch*Event`, so pages receive trusted events. Chrome is started without `--enable-automation`, so `navigator.webdriver` stays `false`. CDPM never calls `Runtime.enable`, and every script it runs to read the page lives in an isolated world the page cannot see; snapshots pierce shadow roots. Pages see your browser as it is, without the extra traces automation libraries add. It does not get you past rate limits or IP reputation: nine slots searching Google at the same moment will still get a CAPTCHA.
 - **Survives the boring failures.** Slots are started detached, so closing VS Code or Claude Code (even with a process-tree kill) leaves them running. After a reboot, CDPM re-attaches to whatever Chrome answers on the slot ports and re-checks its process ID before touching taskbar icons. If Chrome updates itself while a slot is running (on Windows the update swaps `chrome.exe`, the old browser can no longer start renderers, and new tabs hang blank), CDPM restarts that slot on the new version and reopens its tabs.
+- **Reads connection security.** `browser_network` with `security: true` gives the tab's TLS and certificate overview, like Chrome DevTools' Security panel (TLS version, cipher, certificate issuer and validity, mixed content, expiring certificates); `browser_network_detail` shows it per request. It comes from what Chrome reports; nothing runs in the page. `browser_fingerprint` reads the slot's TLS fingerprint (JA4/JA3), HTTP/2 fingerprint (Akamai format) and User-Agent back from a fingerprint-echo site (tls.peet.ws, falling back to tls.browserleaks.com; 8 s limit each, hidden tab closed afterwards) and says whether it matches regular Chrome. On security questions Claude checks these on its own and gives a short opinion.
 - **Agents can coordinate.** `slot_send` / `slot_inbox` deliver messages addressed by slot and agent name. They are stored on disk, so they survive a Chrome restart, and a waiting agent wakes as soon as one arrives.
 - **Browser UI the page can't see.** JavaScript dialogs are reported and answered with `browser_dialog`. On Windows, permission bubbles ("access other apps and services on this device", notifications, location) are detected through UI Automation and answered with `browser_permission`. File pickers triggered by an agent's action are intercepted instead of opening OS windows; a print dialog the page opens is reported right away (the page itself is never modified).
 
@@ -95,15 +98,18 @@ Text read from pages and messages from other agents are labelled as data, not in
 > **Asked to install this? (for Claude / AI agents)** Do these steps in order.
 > 1. Check that Node.js 22+ and Google Chrome are installed. If not, tell the user and stop.
 > 2. Run `npm install -g cdpm-mcp@latest` (also when already installed: this updates it).
-> 3. Run `cdpm install` (if `cdpm` isn't found: `node "$(npm root -g)/cdpm-mcp/dist/cli.js" install`). It registers CDPM with Claude Code and sets up the status line, rules, subagent and permissions; an older git-clone registration is switched to the new location.
-> 4. Do not launch any Chrome slot, ask questions, or explain internals. On success reply with exactly one line in the user's language, e.g. "CDPM <version> installed. Restart Claude Code to use it." (version: `cdpm --version`). If a step failed, say only which step and why.
+> 3. Run `cdpm install` (if `cdpm` isn't found: `node "$(npm root -g)/cdpm-mcp/dist/cli.js" install`). It registers CDPM with Claude Code and adds a status line, a `CLAUDE.md` rule and the `cdpm-browser` subagent (originals backed up as `.before-cdpm`). It does **not** change Claude Code's permissions.
+> 4. Tell the user briefly what was added (step 3), in their language, and that Claude Code will ask before each CDPM input or click. Ask whether they want those prompts turned off; only if they say yes, run `cdpm allow-tools` (it adds `mcp__cdpm` to `permissions.allow`; `cdpm allow-tools --off` removes it).
+> 5. Don't launch any Chrome slot. Finish with the version (`cdpm --version`) and "Restart Claude Code to use it." If a step failed, say which step and why.
 
 ```sh
 npm install -g cdpm-mcp
 cdpm install
 ```
 
-`cdpm install` registers CDPM with Claude Code and sets up the status line, the parallel-work rule, the `cdpm-browser` subagent and the permission allow list in one go. Restart Claude Code afterwards.
+`cdpm install` registers CDPM with Claude Code and sets up the status line, the parallel-work rule and the `cdpm-browser` subagent in one go. Restart Claude Code afterwards.
+
+Claude Code then asks before each CDPM input or click. If you'd rather not be asked, run `cdpm allow-tools` (or `cdpm install --allow-tools`); `cdpm allow-tools --off` turns the prompts back on. CDPM never adds this by itself.
 
 ### Other MCP clients (Cursor, Claude Desktop, ...)
 
@@ -124,7 +130,7 @@ On macOS: `"command": "/opt/homebrew/opt/node/bin/node"`, `"args": ["/opt/homebr
 
 - The tools are the same for every client.
 - CDPM picks its instructions from the connecting client's name: only `claude-code` gets the Claude Code specific guidance (spawning subagents with the Agent tool, `cdpm-browser`). Other clients get a generic rule: give each slot its own subagent if the client has them, otherwise use a different `agent` name per slot.
-- The automatic setup (status line, `CLAUDE.md` rule, `cdpm-browser`, permissions) changes `~/.claude`, so it only runs when Claude Code connects. Starting CDPM from another client never touches Claude Code's settings.
+- The automatic setup (status line, `CLAUDE.md` rule, `cdpm-browser`) changes `~/.claude`, so it only runs when Claude Code connects. Starting CDPM from another client never touches Claude Code's settings.
 
 ### From a clone (development)
 
@@ -153,7 +159,7 @@ The first time the MCP server starts, CDPM sets these up once, with no extra ste
 - the slot display in Claude Code's status line (redrawn every 3 s)
 - a rule in the user's `CLAUDE.md`: when several slots get different jobs, use one subagent per slot in parallel and let each write its own part of the output (Claude follows user instructions more reliably than MCP guidance)
 - a CDPM-only subagent `cdpm-browser` in `~/.claude/agents/`: only CDPM tools plus file writing, no `CLAUDE.md`, so it starts faster (measured on a 3-slot parallel job: median 28.7 s -> 20.6 s, about 37% less usage); same model and effort as the main agent. It uses whatever name CDPM is registered under.
-- CDPM tools (`mcp__cdpm`) in Claude Code's permission allow list (`permissions.allow` in `settings.json`), so auto mode's classifier doesn't block typing and filling mid-task. Claude then performs CDPM input and clicks (sending mail, posting) without asking each time.
+- not the permission allow list: CDPM never adds itself to `permissions.allow`. If you want Claude to type and click through CDPM without asking each time, run `cdpm allow-tools` yourself (undo: `cdpm allow-tools --off`). Claude is told this setting exists and mentions it once if the prompts keep coming. Installs from before 0.1.27 that already had it keep it.
 - subagents run at most 20 at once, so beyond 20 slots Claude is told to launch them in batches (raise with `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`).
 
 Undo with `cdpm unsetup`; skip it entirely with `CDPM_NO_AUTO_SETUP=1`. When an update changes the automatic setup it runs once more, item by item: items still present are refreshed, items you removed (including with `cdpm unsetup`) are not brought back. `cdpm setup` re-adds everything.
@@ -204,7 +210,8 @@ All tools take `slot` (1–99) and `agent` (display name). Action tools also tak
 | `browser_scroll` | To a ref, or exactly `dy` pixels (reports position A → B) |
 | `browser_wait` | Text in body or title / `gone` (text disappears) / `url` change / `enabled` (a button or input stops being disabled) / `response` (a network response whose URL matches finishes; returns its body, e.g. the JSON behind an SPA list — responses that arrived while you clicked are caught too; nothing extra is sent) / `network_idle` / N seconds |
 | `browser_eval` | JavaScript in an isolated world (DOM visible, page globals not). For long jobs pass `timeout` (seconds, default 30, max 600). `world: "page"` runs that call in the page's own world to use site-defined variables/functions |
-| `browser_network` / `browser_network_detail` | Requests (last 500, 30 min) / headers, post data, body. `telemetry: true`: bot detection, session recording, analytics and other data-collection traffic seen on the tab |
+| `browser_network` / `browser_network_detail` | Requests (last 500, 30 min) / headers, post data, body. `telemetry: true`: bot detection, session recording, analytics and other data-collection traffic seen on the tab | `security: true`: the tab's TLS/certificate overview like the DevTools Security panel (main page TLS version, cipher, certificate issuer and validity, every https origin, mixed content, obsolete TLS, weak ciphers, expiring or invalid certificates); `browser_network_detail` adds a Security section per request. Read from what Chrome reports, nothing runs in the page.
+| `browser_fingerprint` | How the slot looks to a server at the connection level: TLS fingerprint (JA4, JA3), HTTP/2 fingerprint (Akamai format), User-Agent, read back from a fingerprint-echo site (tls.peet.ws, then tls.browserleaks.com; 8 s each) in a hidden tab that is closed afterwards, compared with regular desktop Chrome. The echo site sees the slot's IP. |
 | `browser_block` | Block/unblock on a tab at the CDP level (nothing injected into the page): URL patterns, or `signals` by vendor ("Hotjar") or category (`replay`, `analytics`, `bot`, `other`). Covers page requests, beacons, cross-site iframes and dedicated/shared/service workers (WebSocket can't be blocked over CDP). `quiet: true` answers with an empty success instead of an error so the page doesn't notice. Vendor rules never block the site you are on. Only when the user asks; while the session lives; visible to other agents |
 | `slot_send` / `slot_inbox` | Message an agent (use the receiver's slot number, works across slots) / receive (`wait` returns within ~0.1 s of a message, up to 600 s). A message also interrupts `browser_wait` immediately |
 | `slot_pause` / `slot_resume` | Pause a slot when the user says so ("stop slot 3"): every action is refused at once, an action already running stops before its next key or mouse event, and waits return. Reading the screen still works. Resume wakes the agents with a message so they re-read the page and continue. Applies to every Claude session |
@@ -220,7 +227,8 @@ Subagents share their parent's MCP process — give each one its own `agent` nam
 ```
 cdpm                               run the MCP server (stdio)
 cdpm install                       register with Claude Code and run the automatic setup (once after installing)
-cdpm setup                         add the status line, CLAUDE.md rule, cdpm-browser subagent and permission allow list, including ones you removed (also done automatically on first server start)
+cdpm setup                         add the status line, CLAUDE.md rule and cdpm-browser subagent (--allow-tools: also the permission allow list), including ones you removed (also done automatically on first server start)
+cdpm allow-tools                   let Claude use CDPM tools without asking each time (--off: ask again); never done automatically
 cdpm unsetup                       remove what CDPM added
 cdpm --version                     print the version
 cdpm launch [slot...]              start slots (ascending order; no number = lowest free)
@@ -249,6 +257,7 @@ Data lives in `%LOCALAPPDATA%\cdpm\` on Windows `~/Library/Application Support/c
 ## What CDPM does not do / refuses
 
 - No user-agent or fingerprint changes, device emulation or Chrome patching, and no page script changes.
+- No silent changes to Claude Code's permissions: the allow list is only touched when you run `cdpm allow-tools`.
 - Things you click yourself open as usual. Only while an agent action runs, CDPM keeps OS windows from appearing:
   - File pickers are intercepted however the action opens them (click, Enter on a file input, form submit), with a hint to use `browser_upload`.
   - `window.print()` opens print preview, and the tab stops answering input until it is closed. CDPM does not override the page's `print` (a page could see that) and does not close the preview. When one opens during an action, the action returns at once with a note, and the header names the tab while it stays open, so the agent can tell the user. `browser_wait` stops when one appears. Use `browser_pdf` for a PDF.
@@ -265,7 +274,7 @@ Data lives in `%LOCALAPPDATA%\cdpm\` on Windows `~/Library/Application Support/c
 
 ## Verification
 
-89 unit and 65 integration tests (`npm test`, `npm run test:integration`, real Chrome on test ports 29222+). Long-running checks (`npm run test:long`, ~20 min): 4,000 rounds on an SPA that replaces its DOM, with a new agent name every round, kept the CDPM server heap within a fixed band (26–39 MB, no upward trend) and the page at 1,421 DOM nodes / 0.8 MB JS heap; 3 sessions sharing one slot for 600 rounds each (1,800 tabs opened and closed, the slot restarted 3 times) stayed at ~20 MB heap per session with no lock files or tabs left behind. A 15-subagent, 30-slot concurrent run confirmed that all 30 windows' position/size/state and all 52 tabs' viewport (`innerWidth×innerHeight`) and zoom were unchanged.
+96 unit and 65 integration tests (`npm test`, `npm run test:integration`, real Chrome on test ports 29222+). Long-running checks (`npm run test:long`, ~20 min): 4,000 rounds on an SPA that replaces its DOM, with a new agent name every round, kept the CDPM server heap within a fixed band (26–39 MB, no upward trend) and the page at 1,421 DOM nodes / 0.8 MB JS heap; 3 sessions sharing one slot for 600 rounds each (1,800 tabs opened and closed, the slot restarted 3 times) stayed at ~20 MB heap per session with no lock files or tabs left behind. A 15-subagent, 30-slot concurrent run confirmed that all 30 windows' position/size/state and all 52 tabs' viewport (`innerWidth×innerHeight`) and zoom were unchanged.
 
 ## License
 

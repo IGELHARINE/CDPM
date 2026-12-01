@@ -20,6 +20,13 @@ const lazy = {
 
 const CLI_AGENT = 'user (CLI)';
 
+const ALLOW_TOOLS_HINT = [
+  '',
+  '참고: Claude Code가 CDPM으로 입력·클릭할 때마다 허용할지 물어요 (설치가 권한을 스스로 넣지 않아요).',
+  '매번 묻지 않게 하려면: cdpm allow-tools   (끄기: cdpm allow-tools --off)',
+  'Note: Claude Code asks before each CDPM input/click. To stop asking: cdpm allow-tools (undo: cdpm allow-tools --off)',
+].join('\n');
+
 const HELP = `cdpm ${VERSION} - CDP Manager
 
 사용법:
@@ -38,7 +45,8 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm observe [슬롯...]    옵저버(관제 화면): 슬롯의 탭 화면을 한 페이지에서 실시간으로 보고 관리 (--cols N: 한 줄 칸 수, --interval 초: 화면 받는 간격 0.25·0.5·1·2·5·10·30, --stop: 끄기)
   cdpm statusline          상태줄용 한 줄 출력
   cdpm statusline-setup    Claude Code 상태줄에 슬롯 표시 켜기 (원래 설정은 백업)
-  cdpm setup               상태줄 + CLAUDE.md 병렬 처리 규칙 + 전용 서브에이전트(cdpm-browser) + 권한 허용 목록 넣기 (MCP 서버가 처음 켜질 때 자동으로도 함)
+  cdpm setup               상태줄 + CLAUDE.md 병렬 처리 규칙 + 전용 서브에이전트(cdpm-browser) 넣기 (MCP 서버가 처음 켜질 때 자동으로도 함). --allow-tools: 권한 허용 목록도
+  cdpm allow-tools         입력·클릭을 매번 묻지 않게 Claude Code 허용 목록에 CDPM 넣기 (--off: 빼기). 설치는 이걸 스스로 하지 않음
   cdpm unsetup             CDPM이 넣은 상태줄·CLAUDE.md 규칙·서브에이전트·권한 빼기
 
 슬롯은 1~${MAX_SLOT}번, 슬롯 N의 CDP 포트는 ${PORT_BASE}+N 입니다 (1번=${PORT_BASE + 1}, CDPM_PORT_BASE로 바꿀 수 있음).`;
@@ -202,13 +210,24 @@ async function main(argv: string[]) {
     case 'install': {
       // npm install -g cdpm-mcp 뒤 한 번: Claude Code에 등록 + 자동 설정 (여러 번 해도 됨)
       for (const line of (await import('./install.js')).installIntoClaude()) console.log(line);
-      for (const line of (await import('./auto-setup.js')).setupAll()) console.log(line);
+      const allow = rest.includes('--allow-tools');
+      for (const line of (await import('./auto-setup.js')).setupAll(allow)) console.log(line);
       console.log('끝났어요. Claude Code를 다시 시작하면 CDPM을 쓸 수 있어요.');
+      if (!allow) console.log(ALLOW_TOOLS_HINT);
       break;
     }
     case 'setup': {
       // 직접 실행: 지웠던 항목까지 모두 다시 넣는다 (여러 번 해도 됨)
-      for (const line of (await import('./auto-setup.js')).setupAll()) console.log(line);
+      const allow = rest.includes('--allow-tools');
+      for (const line of (await import('./auto-setup.js')).setupAll(allow)) console.log(line);
+      if (!allow) console.log(ALLOW_TOOLS_HINT);
+      break;
+    }
+    case 'allow-tools': {
+      // 입력·클릭을 매번 묻지 않게 하는 설정 켜기 / 끄기 (사용자가 직접 고른다)
+      const a = await import('./agent-setup.js');
+      if (rest.includes('--off')) console.log(a.removePermissions());
+      else console.log(a.setupPermissions());
       break;
     }
     case '-v':

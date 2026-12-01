@@ -10,6 +10,8 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 여러 Claude 에이전트를 로그인된 업무용 웹사이트에 동시에 붙여 쓰다가 만들게 됐습니다. 정작 어려운 것은 버튼 누르기가 아니라, 여러 세션이 브라우저를 나눠 쓰고, 브라우저가 꺼지지 않게 하고, Chrome 자체가 일을 막을 때 알아채는 쪽이었습니다.
 
+**무엇을 위한 도구인가.** 사람이 손으로 하던 브라우저 일을, 내 크롬과 내 계정으로 Claude Code 에이전트가 대신 하게 해 주는 도구입니다. 모든 슬롯을 실시간으로 보고 언제든 멈출 수 있고, CDPM이 내 컴퓨터에서 바꾸는 것은 [설치하면 자동으로 되는 것](#설치하면-자동으로-되는-것)에 모두 적혀 있습니다.
+
 ## 시연
 
 헤드리스 슬롯 2~6번에 Claude Code 서브에이전트 5개를 하나씩 맡겼습니다: 날씨 지도, three.js 3D 예제, 뉴스, 지도, GitHub 인기 저장소. 옵저버 한 페이지에서 모든 슬롯을 실시간으로 보고, 칸마다 에이전트의 마지막 동작이 나옵니다. 실제 실행 화면입니다 (다섯 개 모두 2분 31초 만에 끝남).
@@ -24,15 +26,16 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 ## 봇 탐지 시험
 
-CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 국내 대형 티켓 예매 사이트, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile, Cloudflare 챌린지 (2026-11-30, Chrome 158). 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
+슬롯은 평소 쓰는 크롬 그대로라, 사이트는 실제 크롬으로 봅니다. CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 국내 대형 티켓 예매 사이트, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile, Cloudflare 챌린지 (2026-11-30, Chrome 158). 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
 
 ![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130f)
 
 ## 무엇이 다른가
 
 - **번호로 부르는 공유 브라우저.** 슬롯 *N*은 포트 `14049 + N`을 쓰고 프로필 폴더가 따로 있습니다. 세션이 브라우저를 소유하지 않고 슬롯 번호로 불러 씁니다. 두 세션이 한 슬롯의 다른 탭에서 동시에 일할 수 있고, 명령은 탭마다 줄을 세우므로 두 에이전트가 같은 탭에 입력해도 섞이지 않습니다. 통합 테스트로 확인하며, 세션 3개가 한 슬롯을 600바퀴 함께 써도 메모리·탭·잠금 파일이 늘지 않는 오래 쓰기 시험도 있습니다.
-- **CDP로 직접 다루는 평범한 Chrome.** Playwright·Puppeteer를 쓰지 않습니다. 클릭과 키 입력은 `Input.dispatch*Event`로 보내므로 페이지에는 진짜 이벤트로 보입니다. Chrome을 `--enable-automation` 없이 띄워 `navigator.webdriver`가 `false`이고, `Runtime.enable`을 쓰지 않으며, 페이지를 읽는 스크립트는 모두 페이지가 볼 수 없는 분리된 공간(isolated world)에서 돕니다. 스냅샷은 Shadow DOM 안쪽까지 읽습니다. 흔한 자동화 흔적이 없다는 뜻이지, 접속 빈도나 IP로 막는 것까지 피한다는 뜻은 아닙니다. 슬롯 9개가 동시에 구글 검색을 하면 로봇 확인이 뜹니다.
+- **CDP로 직접 다루는 평범한 Chrome.** Playwright·Puppeteer를 쓰지 않습니다. 클릭과 키 입력은 `Input.dispatch*Event`로 보내므로 페이지에는 진짜 이벤트로 보입니다. Chrome을 `--enable-automation` 없이 띄워 `navigator.webdriver`가 `false`이고, `Runtime.enable`을 쓰지 않으며, 페이지를 읽는 스크립트는 모두 페이지가 볼 수 없는 분리된 공간(isolated world)에서 돕니다. 스냅샷은 Shadow DOM 안쪽까지 읽습니다. 페이지에는 자동화 라이브러리가 덧붙이는 흔적 없이 브라우저가 있는 그대로 보인다는 뜻이지, 접속 빈도나 IP로 막는 것까지 피한다는 뜻은 아닙니다. 슬롯 9개가 동시에 구글 검색을 하면 로봇 확인이 뜹니다.
 - **흔한 고장에 버팁니다.** 슬롯은 따로 떨어진 프로세스로 띄우므로 VS Code나 Claude Code를 닫아도(줄기째 강제 종료돼도) 살아 있습니다. 재부팅 뒤에는 슬롯 포트에 응답하는 Chrome에 다시 붙고, 작업표시줄 아이콘을 붙이기 전에 프로세스 번호를 다시 확인합니다. 슬롯이 켜진 동안 Chrome이 업데이트되면(Windows는 `chrome.exe`를 바꿔치기해서 옛 Chrome이 화면 프로세스를 못 띄우고 새 탭이 빈 채로 멈춥니다) 그 슬롯을 새 버전으로 다시 켜고 탭을 다시 엽니다.
+- **연결 보안 정보 읽기.** `browser_network`에 `security: true`를 주면 크롬 개발자 도구 보안 탭처럼 그 탭의 TLS·인증서 요약(TLS 버전, 암호, 인증서 발급자·유효기간, 혼합 콘텐츠, 곧 만료되는 인증서)을 보고, `browser_network_detail`은 요청마다 보여 줍니다. 크롬이 알려 주는 정보라 페이지 안에서 아무것도 실행하지 않습니다. `browser_fingerprint`는 서버가 보는 그 슬롯의 TLS 지문(JA4·JA3), HTTP/2 지문(아카마이 방식), User-Agent를 지문 확인 사이트(tls.peet.ws, 안 되면 tls.browserleaks.com, 사이트마다 8초 제한, 보이지 않는 탭은 끝나면 닫음)에서 읽어 와 평범한 크롬과 같은지 알려 줍니다. 보안 관련 질문이면 Claude가 알아서 이것들을 확인하고 짧게 의견을 줍니다.
 - **에이전트끼리 협업.** `slot_send` / `slot_inbox`로 슬롯 번호와 에이전트 이름을 주소 삼아 메시지를 주고받습니다. 디스크에 저장되므로 Chrome을 다시 켜도 남고, 기다리던 에이전트는 메시지가 오는 즉시 깨어납니다.
 - **페이지 밖 브라우저 화면도 처리.** JavaScript 알림창은 알려 주고 `browser_dialog`로 처리합니다. Windows에서는 권한 말풍선("이 기기의 다른 앱 및 서비스에 액세스", 알림, 위치 등)을 UI Automation으로 찾아 `browser_permission`으로 답합니다. 에이전트 조작으로 뜨는 파일 선택 창은 OS 창을 띄우지 않고 가로챕니다. 페이지가 인쇄 창을 띄우면 바로 알립니다 (페이지는 건드리지 않습니다).
 
@@ -95,15 +98,18 @@ Claude Code를 다시 시작하고, 예를 들어 *"1번 슬롯 창으로 켜서
 > **설치를 부탁받았다면 (Claude·AI 에이전트용)** 아래 순서대로 하십시오.
 > 1. Node.js 22 이상과 Google Chrome이 있는지 확인합니다. 없으면 사용자에게 알리고 멈춥니다.
 > 2. `npm install -g cdpm-mcp@latest` 를 실행합니다 (이미 설치돼 있어도 그대로 실행 → 최신으로 업데이트).
-> 3. `cdpm install` 을 실행합니다 (`cdpm`을 못 찾으면 `node "$(npm root -g)/cdpm-mcp/dist/cli.js" install`). Claude Code 등록과 상태줄·규칙·서브에이전트·권한 설정을 한 번에 합니다. 예전에 git으로 받아 등록해 둔 것도 새 위치로 바꿉니다.
-> 4. Chrome 슬롯을 켜지 말고, 질문하거나 내부 설명을 덧붙이지 마십시오. 성공하면 "CDPM <버전> 설치 완료. Claude Code를 다시 시작하면 쓸 수 있습니다." 한 줄만 답합니다 (버전은 `cdpm --version`). 실패하면 어느 단계에서 왜 실패했는지만 말합니다.
+> 3. `cdpm install` 을 실행합니다 (`cdpm`을 못 찾으면 `node "$(npm root -g)/cdpm-mcp/dist/cli.js" install`). Claude Code에 등록하고 상태줄·`CLAUDE.md` 규칙·`cdpm-browser` 서브에이전트를 넣습니다 (원래 파일은 `.before-cdpm`으로 백업). Claude Code 권한은 **바꾸지 않습니다.**
+> 4. 3단계에서 무엇이 추가됐는지 사용자에게 사용자 언어로 짧게 알리고, CDPM으로 입력·클릭할 때마다 Claude Code가 허용 여부를 묻는다는 것도 알립니다. 그 질문을 끄고 싶은지 묻고, 원한다고 할 때만 `cdpm allow-tools`를 실행합니다 (`permissions.allow`에 `mcp__cdpm`을 넣음. `cdpm allow-tools --off`로 되돌림).
+> 5. Chrome 슬롯은 켜지 마십시오. 마지막에 버전(`cdpm --version`)과 "Claude Code를 다시 시작하면 쓸 수 있습니다"를 알립니다. 실패하면 어느 단계에서 왜 실패했는지 말합니다.
 
 ```sh
 npm install -g cdpm-mcp
 cdpm install
 ```
 
-`cdpm install`이 Claude Code에 CDPM을 등록하고, 상태줄·병렬 처리 규칙·전용 서브에이전트·권한 허용 목록까지 한 번에 설정합니다. 끝나면 Claude Code를 다시 시작하십시오.
+`cdpm install`이 Claude Code에 CDPM을 등록하고, 상태줄·병렬 처리 규칙·전용 서브에이전트를 한 번에 설정합니다. 끝나면 Claude Code를 다시 시작하십시오.
+
+그 뒤 CDPM으로 입력·클릭할 때마다 Claude Code가 허용할지 묻습니다. 매번 묻지 않게 하려면 `cdpm allow-tools`(또는 `cdpm install --allow-tools`)를 실행하고, 다시 묻게 하려면 `cdpm allow-tools --off`를 실행합니다. CDPM이 이 설정을 스스로 넣는 일은 없습니다.
 
 ### 다른 MCP 클라이언트 (Cursor, Claude Desktop 등)
 
@@ -124,7 +130,7 @@ cdpm install
 
 - 도구는 클라이언트와 상관없이 모두 같습니다.
 - CDPM은 연결한 클라이언트 이름을 보고 안내를 고르며, 이름이 `claude-code`일 때만 Claude Code 전용 안내(Agent 도구로 서브에이전트 띄우기, `cdpm-browser`)를 줍니다. 다른 클라이언트에는 "서브에이전트가 있으면 슬롯마다 맡기고, 없으면 슬롯마다 다른 `agent` 이름으로"라는 공통 안내만 줍니다.
-- 자동 설정(상태줄, `CLAUDE.md` 규칙, `cdpm-browser`, 권한)도 `~/.claude`를 바꾸는 일이라 Claude Code가 연결했을 때만 합니다. 다른 클라이언트에서 CDPM을 켜도 Claude Code 설정은 건드리지 않습니다.
+- 자동 설정(상태줄, `CLAUDE.md` 규칙, `cdpm-browser`)도 `~/.claude`를 바꾸는 일이라 Claude Code가 연결했을 때만 합니다. 다른 클라이언트에서 CDPM을 켜도 Claude Code 설정은 건드리지 않습니다.
 
 ### 직접 받아서 (개발용)
 
@@ -153,7 +159,7 @@ MCP 서버가 처음 켜질 때 한 번, 따로 설정하지 않아도 다음을
 - Claude Code 상태줄에 슬롯 표시 켜기 (3초마다 갱신)
 - 사용자 `CLAUDE.md`에 "여러 슬롯에 다른 일을 시키면 슬롯마다 서브에이전트로 병렬, 결과물도 나눠 쓰기" 규칙 넣기 (Claude는 MCP 안내보다 사용자 지시를 더 잘 따릅니다)
 - CDPM 전용 서브에이전트 `cdpm-browser` 설치 (`~/.claude/agents/`): CDPM 도구와 파일 쓰기만 갖고 `CLAUDE.md`를 읽지 않아서 빨리 시작합니다. 실측으로 슬롯 3개 병렬 작업이 중간값 28.7초 → 20.6초, 사용량 약 37% 감소. 모델과 노력 수준은 메인과 같습니다. CDPM을 등록한 이름(예: `cdpm`)을 찾아서 맞춰 만듭니다.
-- Claude Code 권한 허용 목록(`settings.json`의 `permissions.allow`)에 CDPM 도구 전체(`mcp__cdpm`) 넣기: 자동 모드의 보안 검사가 입력(`browser_type`·`browser_fill` 등)을 막아 작업이 멈추지 않게 합니다. 대신 Claude가 CDPM으로 하는 입력·클릭(메일 보내기, 글쓰기 등)을 매번 묻지 않습니다.
+- 권한 허용 목록은 넣지 않습니다: CDPM은 스스로 `permissions.allow`에 들어가지 않습니다. Claude가 CDPM으로 입력·클릭할 때 매번 묻지 않게 하려면 사용자가 직접 `cdpm allow-tools`를 실행합니다 (되돌리기: `cdpm allow-tools --off`). Claude도 이 설정이 있다는 것을 알고, 허용 질문이 계속 뜨면 한 번 알려 줍니다. 0.1.27 이전에 이미 넣어 둔 설치는 그대로 둡니다.
 - 서브에이전트는 동시에 20개까지라, 슬롯 20개가 넘으면 나눠 띄우라고 안내합니다 (늘리려면 `CLAUDE_CODE_MAX_CONCURRENT_SUBAGENTS`).
 
 되돌리기는 `cdpm unsetup`, 처음부터 안 하게 하려면 환경변수 `CDPM_NO_AUTO_SETUP=1`. CDPM을 업데이트해서 자동 설정 내용이 바뀌면 한 번 더 도는데, 항목마다 따로 판단합니다: 남아 있는 항목은 새 내용으로 바꾸고, 사용자가 직접 지운 항목(`cdpm unsetup` 포함)은 다시 넣지 않습니다. 지운 것까지 다시 넣으려면 `cdpm setup`.
@@ -253,7 +259,8 @@ MCP 서버가 처음 켜질 때 한 번, 따로 설정하지 않아도 다음을
 | `browser_scroll` | ref로 스크롤 또는 정확히 `dy`픽셀 (결과에 위치 A → B) |
 | `browser_wait` | 글자(본문·제목)가 나타날 때까지 / `gone`(글자가 사라질 때까지) / `url`(주소가 바뀔 때까지) / `enabled`(버튼·입력칸이 눌릴 수 있게 될 때까지) / `response`(주소가 맞는 네트워크 응답이 다 올 때까지, 응답 본문을 돌려줌: SPA 목록 뒤의 JSON 등. 클릭하는 동안 이미 온 응답도 잡고, 요청을 새로 보내지 않음) / `network_idle` / N초 |
 | `browser_eval` | JavaScript 실행 (isolated world: DOM은 보이지만 페이지 전역 변수는 안 보임). 오래 걸리면 `timeout`(초, 기본 30, 최대 600). 페이지가 만든 변수·함수를 써야 하면 `world: "page"` (그 호출만 페이지 쪽에서 실행) |
-| `browser_network` / `browser_network_detail` | 요청 목록(최근 500개, 30분) / 헤더·보낸 데이터·응답 본문. `telemetry: true`: 그 탭에서 본 봇 탐지·세션 녹화·분석·기타 수집 요청 분석 |
+| `browser_network` / `browser_network_detail` | 요청 목록(최근 500개, 30분) / 헤더·보낸 데이터·응답 본문. `telemetry: true`: 그 탭에서 본 봇 탐지·세션 녹화·분석·기타 수집 요청 분석 | `security: true`: 개발자 도구 보안 탭처럼 그 탭의 TLS·인증서 요약(메인 페이지 TLS 버전·암호·인증서 발급자·유효기간, https 사이트 목록, 혼합 콘텐츠, 낡은 TLS, 약한 암호, 만료·곧 만료되는 인증서). `browser_network_detail`에는 요청마다 [Security] 칸이 붙습니다. 브라우저가 알려 주는 정보라 페이지 안에서 아무것도 실행하지 않습니다.
+| `browser_fingerprint` | 서버가 보는 그 슬롯의 연결 단계 모습: TLS 지문(JA4·JA3), HTTP/2 지문(아카마이 방식), User-Agent. 보이지 않는 탭에서 지문 확인 사이트(tls.peet.ws, 안 되면 tls.browserleaks.com, 사이트마다 8초)에 접속해 읽고 탭은 닫습니다. 평범한 데스크톱 크롬과 다른 점을 알려 줍니다. 확인 사이트에는 슬롯의 IP가 보입니다. |
 | `browser_block` | 탭에서 요청 막기·해제 (CDP 단계, 페이지에 아무것도 넣지 않음). 주소 패턴이나 `signals`로 업체 이름("Hotjar")·종류(`replay` 세션 녹화, `analytics` 분석·광고, `bot` 봇 탐지, `other` 이름 없는 수집 주소). 페이지 요청·beacon·다른 사이트 iframe·전용/공유/서비스 워커까지 막고, 웹소켓은 CDP로 막을 수 없습니다. `quiet: true`면 실패 대신 빈 성공 응답을 줘서 페이지가 알아채지 못합니다. 업체 규칙은 지금 보고 있는 사이트 자체는 막지 않습니다. 사용자가 말할 때만, 그 세션이 살아 있는 동안만, 다른 에이전트에게도 표시 |
 | `slot_send` / `slot_inbox` | 에이전트에게 메시지 (받는 쪽 슬롯 번호로, 다른 슬롯 담당에게도) / 받기 (`wait`: 오는 즉시 0.1초 안에 돌아옴, 최대 600초). `browser_wait` 중에 메시지가 오면 기다리기가 바로 멈춤 |
 | `slot_pause` / `slot_resume` | 사용자가 "3번 멈춰"라고 할 때 슬롯 멈추기: 조작은 바로 모두 거절되고, 이미 하던 조작도 다음 키·마우스 입력 직전에 멈추고, 기다리기도 바로 끝남. 화면 읽기는 그대로 됨. 다시 시작하면 메시지로 에이전트를 바로 깨워서 화면을 다시 읽고 이어 감. 모든 Claude 세션에 적용 |
@@ -280,7 +287,8 @@ CDPM  1 NAVER  2 쿠팡  3
 ```
 cdpm                                MCP 서버 실행 (stdio)
 cdpm install                        Claude Code에 등록하고 자동 설정까지 (설치 뒤 한 번)
-cdpm setup                          상태줄·CLAUDE.md 규칙·cdpm-browser 서브에이전트·권한 허용 목록 넣기 (지웠던 것도 다시 넣음. 서버가 처음 켜질 때 자동으로도 함)
+cdpm setup                          상태줄·CLAUDE.md 규칙·cdpm-browser 서브에이전트 넣기 (--allow-tools: 권한 허용 목록도. 지웠던 것도 다시 넣음. 서버가 처음 켜질 때 자동으로도 함)
+cdpm allow-tools                    Claude가 CDPM 도구를 매번 묻지 않고 쓰게 하기 (--off: 다시 묻게). 자동으로는 절대 하지 않음
 cdpm unsetup                        CDPM이 넣은 위 설정 빼기
 cdpm --version                      버전 보기
 cdpm launch [슬롯...]                슬롯 켜기 (여러 개면 작은 번호부터, 번호 없으면 비어 있는 가장 작은 슬롯)
@@ -323,6 +331,7 @@ Windows `%LOCALAPPDATA%\cdpm\`, macOS `~/Library/Application Support/cdpm/`, Lin
 ## CDPM이 하지 않는 것 / 막는 것
 
 - User-Agent·지문 변경, 기기 에뮬레이션, Chrome 패치를 하지 않습니다. 페이지 스크립트도 바꾸지 않습니다.
+- Claude Code 권한을 몰래 바꾸지 않습니다: 허용 목록은 사용자가 `cdpm allow-tools`를 실행할 때만 바뀝니다.
 - 실행 인자는 `--remote-debugging-port`, `--user-data-dir`, `--no-first-run`, `--no-default-browser-check`, `--window-name=N번`뿐입니다 (헤드리스 요청 시 `--headless --window-size=1920,1080`, 사용자가 프록시를 부탁했을 때만 `--proxy-server`와 `--force-webrtc-ip-handling-policy=disable_non_proxied_udp` 추가). 헤드리스 Chrome은 User-Agent에 `HeadlessChrome`이 그대로 찍힙니다.
 - 창 크기·위치·상태, 뷰포트, 확대 비율을 바꾸지 않습니다. 페이지가 클릭 때문에 전체 화면이 되면 바로 해제합니다.
 - `Runtime.enable`을 쓰지 않고, 판단용 스크립트는 전부 isolated world에서 실행합니다.
@@ -340,7 +349,7 @@ Windows `%LOCALAPPDATA%\cdpm\`, macOS `~/Library/Application Support/cdpm/`, Lin
 
 ## 검증
 
-- 단위 테스트 89개, 통합 테스트 65개 (`npm test`, `npm run test:integration` — 테스트 포트 29222~로 진짜 Chrome 사용)
+- 단위 테스트 96개, 통합 테스트 65개 (`npm test`, `npm run test:integration` — 테스트 포트 29222~로 진짜 Chrome 사용)
 - 오래 켜 두기 시험 (`npm run test:long`, 약 20분): 화면을 계속 새로 그리는 SPA에서 반복마다 새 에이전트 이름으로 4,000회 → CDPM 서버 힙은 일정한 범위(26~39MB) 안에서만 오르내리고 계속 늘지 않음, 페이지는 요소 1,421개·JS 힙 0.8MB 그대로. 세션 3개가 한 슬롯을 600회씩 동시에 사용(탭 1,800개 열고 닫기, 중간에 슬롯 3번 재시작) → 세션마다 힙 약 20MB 그대로, 남은 잠금 파일·탭 없음.
 - 서브에이전트 15명이 슬롯 30개를 동시에 쓰는 실사용 테스트: 테스트 전후로 창 30개 위치·크기·상태, 탭 52개 뷰포트(`innerWidth×innerHeight`), 확대 비율이 모두 그대로임을 확인
 

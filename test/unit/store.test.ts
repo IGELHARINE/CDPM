@@ -292,6 +292,18 @@ describe('자동 설정 (업데이트 때 항목별 판단)', () => {
     assert.deepEqual(calls, ['x', 'x']);
   });
 
+  it('사용자가 직접 켜는 항목(권한 허용)은 자동으로 새로 넣지 않고, 이미 켜 둔 사람만 새 내용으로 갱신', () => {
+    const optIn = (name: string, store: Set<string>, calls: string[]) => ({ ...fake(name, store, calls), optIn: true });
+    // 새 사용자: 넣지 않는다
+    const f1 = tmpState(); const s1 = new Set<string>(); const c1: string[] = [];
+    runAutoSetup([fake('statusline', s1, c1), optIn('permissions', s1, c1)], f1, 21);
+    assert.deepEqual(c1, ['statusline']);
+    // 이미 켜 둔 사용자(설정에 들어 있음): 새 버전에서 갱신한다
+    const f2 = tmpState(); const s2 = new Set<string>(['permissions']); const c2: string[] = [];
+    runAutoSetup([optIn('permissions', s2, c2)], f2, 21);
+    assert.deepEqual(c2, ['permissions']);
+  });
+
   it('예전 표시 파일(auto-setup-vN.done)만 있는 사용자도 지운 것은 되살리지 않음', () => {
     const file = tmpState();
     fs.writeFileSync(path.join(path.dirname(file), 'auto-setup-v9.done'), 'x');
