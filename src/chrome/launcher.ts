@@ -20,13 +20,17 @@ export interface LaunchOptions {
   proxy?: ProxySpec;
   /** 사용자가 다른 브라우저로 켜 달라고 했을 때만 (brave·edge 등, 크로미움 계열). 없으면 Chrome. 프로필은 브라우저마다 따로 쓴다. */
   browser?: string;
+  /** 시크릿(일회용) 슬롯: 빈 임시 프로필로 켜고, 끄면 지운다. 슬롯의 평소 프로필(로그인·쿠키)은 보이지도 바뀌지도 않는다 */
+  incognito?: boolean;
+  /** 실제로 쓸 프로필 폴더 (시크릿이면 launchChrome이 만든 임시 폴더) */
+  profileDir?: string;
 }
 
 export function chromeArgs(slot: number, opts: LaunchOptions = {}): string[] {
   const config = readConfig();
   return [
     `--remote-debugging-port=${portOf(slot)}`,
-    `--user-data-dir=${paths.profile(slot, opts.browser)}`,
+    `--user-data-dir=${opts.profileDir ?? paths.profile(slot, opts.browser)}`,
     '--no-first-run',
     '--no-default-browser-check',
     `--window-name=${slot}번`,
@@ -68,6 +72,8 @@ export function clearForeignTheme(profileDir: string): boolean {
 export interface Launched {
   pid: number | undefined;
   version: VersionInfo;
+  /** 쓴 프로필 폴더 */
+  profile: string;
 }
 
 /**
@@ -79,15 +85,19 @@ export async function launchChrome(slot: number, opts: LaunchOptions = {}): Prom
   // Windows Chrome은 '/'로 시작하는 것도 옵션으로 읽는다 ("/disable-web-security").
   if (opts.url && /^\s*[-/]/.test(opts.url)) throw new CdpmError(`Not a URL: ${opts.url.slice(0, 80)} (for a local file use file:///…)`);
   const chrome = findBrowser(opts.browser);
-  const profile = paths.profile(slot, opts.browser);
+  // 시크릿: Chrome 자체 시크릿 창(--incognito)은 CDP로 새 탭을 열 수 없고("Failed to find browser context") 사이트가 알아챌 수 있어서,
+  // 그 대신 빈 임시 프로필로 켠다 (로그인·쿠키·기록이 없고, 끄면 폴더째 지운다)
+  const profile = opts.incognito ? path.join(paths.incognitoRoot(), `${slot}-${opts.browser ?? 'chrome'}-${Date.now().toString(36)}`) : paths.profile(slot, opts.browser);
+  opts = { ...opts, profileDir: profile };
   const name = browserSpec(opts.browser).label;
   fs.mkdirSync(profile, { recursive: true });
   if (!opts.headless && readConfig().slotTheme !== false) clearForeignTheme(profile);
   const extra = opts.proxy ? await proxyArgs(slot, opts.proxy) : [];
-  return startAndWait(slot, chrome, [...chromeArgs(slot, opts), ...extra, opts.url || 'about:blank'], name, profile);
+  const launched = await startAndWait(slot, chrome, [...chromeArgs(slot, opts), ...extra, opts.url || 'about:blank'], name, profile);
+  return { ...launched, profile };
 }
 
-async function startAndWait(slot: number, chrome: string, args: string[], name: string, profile: string): Promise<Launched> {
+async function startAndWait(slot: number, chrome: string, args: string[], name: string, profile: string): Promise<Omit<Launched, 'profile'>> {
   let pid: number;
   try {
     ({ pid } = await spawnOrphan(chrome, args, { hide: false }));

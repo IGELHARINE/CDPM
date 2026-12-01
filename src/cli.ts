@@ -34,7 +34,8 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm install             Claude Code에 등록하고 자동 설정까지 (npm install -g cdpm-mcp 뒤 한 번)
   cdpm launch [슬롯...]     슬롯 Chrome 켜기 (예: cdpm launch 1 2 3, 번호 없으면 비어 있는 가장 작은 슬롯)
   cdpm launch --headless <슬롯...>   창 없이 실행
-  cdpm launch 2 --browser brave     다른 크로미움 계열 브라우저로 켜기 (brave · edge · chromium · vivaldi, 기본 Chrome)
+  cdpm launch 3 --incognito        시크릿으로 켜기: 빈 임시 프로필 (로그인·쿠키 없음, 끄면 모두 삭제. 평소 프로필은 그대로)
+  cdpm launch 2 --browser brave     다른 크로미움 계열 브라우저로 켜기 (brave · edge · chromium, 기본 Chrome)
   cdpm close <슬롯...>      슬롯 Chrome 정상 종료
   cdpm close --all         떠 있는 모든 슬롯 종료
   cdpm pause <슬롯...>      슬롯 멈추기: 에이전트의 조작을 바로 모두 막음 (--all: 떠 있는 모든 슬롯)
@@ -93,12 +94,14 @@ async function main(argv: string[]) {
       return; // 서버는 계속 돈다
     case 'launch': {
       const headless = rest.includes('--headless');
+      const incognito = rest.includes('--incognito');
       const bi = rest.indexOf('--browser');
       const raw = bi >= 0 ? rest[bi + 1] : undefined;
       if (bi >= 0 && !raw) throw new CdpmError('브라우저 이름을 적어 주세요. 예: cdpm launch 2 --browser brave');
       // 크로미움 계열이 아니면 여기서 오류. 대소문자 등을 표준 이름으로 맞춘다 ("Chrome" → chrome: 다른 프로필로 켜지지 않게)
       const browser = raw ? (await import('./chrome/finder.js')).browserKey(raw) : undefined;
-      const slotArgs = rest.filter((a, i) => a !== '--headless' && i !== bi && i !== bi + 1);
+      // --browser가 없으면(bi = -1) 첫 인자(슬롯 번호)를 빼면 안 된다 (예전: `cdpm launch 5`가 5를 버리고 가장 작은 빈 슬롯을 켰음)
+      const slotArgs = rest.filter((a, i) => a !== '--headless' && a !== '--incognito' && !(bi >= 0 && (i === bi || i === bi + 1)));
       const { launchSlot, firstFreeSlot } = await lazy.service();
       let slots = slotsFrom(slotArgs);
       if (!slots.length) {
@@ -108,8 +111,8 @@ async function main(argv: string[]) {
       }
       // 여러 개를 한 번에 켜면 작은 번호부터 (작업표시줄에도 그 순서로 놓인다)
       for (const slot of [...new Set(slots)].sort((a, b) => a - b)) {
-        const { launched } = await launchSlot(slot, CLI_AGENT, { headless, browser });
-        console.log(`${slot}번 (포트 ${portOf(slot)}): ${launched ? `${browser && browser !== 'chrome' ? browser + '로 ' : ''}${headless ? '헤드리스로 ' : ''}실행했어요` : '이미 떠 있어요'}.`);
+        const { launched } = await launchSlot(slot, CLI_AGENT, { headless, browser, incognito });
+        console.log(`${slot}번 (포트 ${portOf(slot)}): ${launched ? `${browser && browser !== 'chrome' ? browser + '로 ' : ''}${incognito ? '시크릿(빈 임시 프로필, 끄면 삭제)으로 ' : ''}${headless ? '헤드리스로 ' : ''}실행했어요` : '이미 떠 있어요'}.`);
       }
       break;
     }

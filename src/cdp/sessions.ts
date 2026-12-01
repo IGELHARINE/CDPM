@@ -7,7 +7,7 @@ import { removeIfOwnerDead, withFileLock } from '../registry/lock.js';
 import { CdpConnection, CdpTimeoutError } from './client.js';
 import { noteDownloadBegin, noteDownloadProgress } from './downloads.js';
 import { NetworkRecorder, setBrowserProvider } from './network.js';
-import { listFrameTargets, listPages, probe } from './targets.js';
+import { listFrameTargets, listPages, probe, waitTabSettled } from './targets.js';
 
 export interface DialogInfo {
   type: string;      // alert | confirm | prompt | beforeunload
@@ -480,6 +480,7 @@ export async function pageSession(slot: number, targetId: string, wsUrl?: string
       url = t?.webSocketDebuggerUrl;
     }
     if (!url) throw new CdpmError('Tab not found (it may have been closed).');
+    await waitTabSettled(slot, targetId);
     const conn = await CdpConnection.connect(url);
     const session = new PageSession(slot, targetId, conn);
     conn.onClosed(() => {

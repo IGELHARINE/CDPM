@@ -1,3 +1,5 @@
+import path from 'node:path';
+import fs from 'node:fs';
 // 슬롯 실행 보장, 탭 목록과 기록부 맞추기, 행동 기록.
 import { sendMessage } from './registry/messages.js';
 import { launchChrome, type LaunchOptions } from './chrome/launcher.js';
@@ -6,6 +8,7 @@ import { installedChromeKey, installedChromeVersion, runningVersion } from './ch
 import { browserConnection, dropSlotConnections, hasLiveBrowserConnection, pageSession } from './cdp/sessions.js';
 import { listPages, probe, type PageTarget } from './cdp/targets.js';
 import { CdpmError } from './errors.js';
+import { paths } from './paths.js';
 import { withSlotLock } from './registry/lock.js';
 import { newSlotRecord, readRegistry, updateRegistry, type SlotRecord, type TabRecord } from './registry/store.js';
 import { MAX_SLOT, portOf, SCAN_BLOCK } from './slots.js';
@@ -120,7 +123,7 @@ async function launchSlotLocked(slot: number, agent: string, opts: LaunchOptions
   // macOS만: Dock 아이콘을 슬롯 아이콘으로 (첫 빈 탭이 있을 때 그림을 그려 저장해 둔다)
   if (DOCK_SUPPORTED && !opts.headless) await applyDock(slot, pid);
   await updateRegistry((r) => {
-    r.slots[String(slot)] = { ...newSlotRecord(agent, nowIso(), pid), ...(opts.headless ? { headless: true } : {}), ...(opts.proxy ? { proxy: describeProxy(opts.proxy) } : {}), ...(opts.browser && opts.browser !== 'chrome' ? { browser: opts.browser } : {}) };
+    r.slots[String(slot)] = { ...newSlotRecord(agent, nowIso(), pid), ...(opts.headless ? { headless: true } : {}), ...(opts.proxy ? { proxy: describeProxy(opts.proxy) } : {}), ...(opts.browser && opts.browser !== 'chrome' ? { browser: opts.browser } : {}), ...(opts.incognito ? { incognito: true, profileDir: launched.profile } : {}) };
   });
   // 처음 열린 탭을 지금(이 프로세스 안에서) 기록해야 "연 사람"이 실행한 에이전트로 남는다.
   await syncTabs(slot).catch(() => undefined);
@@ -432,9 +435,38 @@ export async function recordAction(slot: number, targetId: string, agent: string
 
 export async function forgetSlot(slot: number) {
   dropSlotConnections(slot);
+  let gone: SlotRecord | undefined;
   await updateRegistry((r) => {
+    gone = r.slots[String(slot)];
     delete r.slots[String(slot)];
   });
+  // 시크릿 슬롯이었으면 그 임시 프로필을 지운다 (Chrome이 완전히 끝나 파일을 놓을 때까지 잠깐 기다리며)
+  if (gone?.incognito && gone.profileDir) void removeIncognitoProfile(gone.profileDir, gone.pid);
+}
+
+/** 시크릿 슬롯의 임시 프로필 폴더 지우기. 시크릿 폴더 안의 것만 지운다 (다른 경로가 기록돼 있어도 건드리지 않게) */
+export async function removeIncognitoProfile(dir: string, pid?: number) {
+  const root = path.resolve(paths.incognitoRoot()) + path.sep;
+  if (!path.resolve(dir).startsWith(root)) return;
+  for (let i = 0; pid && i < 100 && pidAlive(pid); i++) await sleep(100);
+  for (let i = 0; i < 20; i++) {
+    try { fs.rmSync(dir, { recursive: true, force: true }); if (!fs.existsSync(dir)) return; } catch { /* 아직 잠김: 다시 */ }
+    await sleep(300);
+  }
+}
+
+/** 남아 있는 시크릿 임시 프로필 중 지금 켜진 슬롯이 쓰지 않는 것을 지운다 (CDPM이 꺼진 사이 슬롯이 꺼진 경우) */
+export async function sweepIncognitoProfiles() {
+  let names: string[] = [];
+  try { names = fs.readdirSync(paths.incognitoRoot()); } catch { return; }
+  const used = new Set(Object.values(readRegistry().slots).map((s) => s.profileDir && path.resolve(s.profileDir)).filter(Boolean));
+  for (const n of names) {
+    const dir = path.join(paths.incognitoRoot(), n);
+    if (used.has(path.resolve(dir))) continue;
+    // 지금 막 켜지는 중일 수 있는 것(1분 안에 만든 것)은 건드리지 않는다
+    try { if (Date.now() - fs.statSync(dir).mtimeMs < 60_000) continue; } catch { continue; }
+    await removeIncognitoProfile(dir);
+  }
 }
 
 /**

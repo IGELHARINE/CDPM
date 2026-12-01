@@ -96,7 +96,8 @@ describe('Chrome 찾기', () => {
     // Chromium은 레지스트리 이름이 chrome.exe라 Google Chrome과 겹친다 → 레지스트리를 보지 않는다
     assert.ok(!chromeCandidates(deps({ browser: 'chromium', regQuery: () => 'E:\\google\\chrome.exe' })).includes('E:\\google\\chrome.exe'));
     // 설정의 chromePath는 Chrome에만 쓴다 (findBrowser가 다른 브라우저엔 넘기지 않음) / 없으면 그 브라우저 이름으로 알림
-    assert.throws(() => findChromeWith(deps({ browser: 'vivaldi' })), /Vivaldi not found/);
+    assert.throws(() => findChromeWith(deps({ browser: 'brave' })), /Brave not found/);
+    assert.throws(() => chromeCandidates(deps({ browser: 'vivaldi' })), /Vivaldi is not supported/);
     assert.throws(() => chromeCandidates(deps({ browser: 'firefox' })), /Only Chromium-based/);
   });
   it('브라우저마다 프로필을 따로, Chrome 업데이트 재시작은 Chrome 슬롯에만', async () => {

@@ -40,6 +40,9 @@ export interface SlotRecord {
   launchedBy?: string;
   launchedAt: string;
   headless?: boolean;
+  /** 시크릿(일회용) 슬롯: 임시 프로필로 켰고, 끄면 profileDir를 지운다 */
+  incognito?: boolean;
+  profileDir?: string;
   /** 프록시로 켰으면 그 주소 (비밀번호는 가림) */
   proxy?: string;
   /** Chrome이 아닌 브라우저로 켰으면 그 이름 (brave 등). 없으면 Chrome */

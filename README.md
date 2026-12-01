@@ -4,7 +4,7 @@
 
 [한국어 README](README.ko.md)
 
-![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261130f)
+![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261202a)
 
 CDPM is an MCP server that keeps up to 99 Chrome instances ("slots") on fixed debugging ports and lets any number of Claude Code sessions and subagents drive them by number: *"open slot 3"*, *"log in on slot 1, then fill the form in slot 2"*. Each slot is an ordinary Chrome with its own profile, so logins stick between runs and the browser is the same one you would use by hand.
 
@@ -14,21 +14,21 @@ It grew out of running several Claude agents against logged-in web apps at once,
 
 ## Demo
 
-Five Claude Code subagents on headless slots 2-6, one per slot: a weather map, three.js 3D demos, news, maps and GitHub trending. The Observer shows every slot live on one page, with each agent's last action on its tile. Screenshot from a real run (all five finished in 2 min 31 s).
+Five agents on headless slots 2–6, one per slot, driven through the MCP server: a weather map, three.js 3D demos, Wikipedia, a map and GitHub. Chrome, Brave and Chromium side by side, slot 4 incognito. The Observer shows every slot live on one page, with each agent's last action on its tile. Screenshot from a real run.
 
-![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261130f)
+![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202a)
 
 ## Observer
 
-`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Below, five slots during a test run (slot 1 windowed, 2–5 headless). Pick how often tiles update (1, 2, 5, 10 or 30 s, or `cdpm observe --interval 5`): longer intervals keep Chrome and the observer quieter; an enlarged tile stays fast.
+`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Each tile is a glass card in its slot color, and the front tab of each window glows. Below, five slots during a real run (headless; Chrome, Brave and Chromium; slot 4 incognito). From the rail on the right, pick how often tiles update (0.25 s to 30 s, or `cdpm observe --interval 5`; longer intervals keep Chrome and the observer quieter) and the background (none, dots, wide dots, grids, crosses, diagonal, blueprint, slot glow or grain; default wide dots).
 
-![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261130f)
+![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202a)
 
 ## Bot detection
 
 A slot is your regular Chrome, so sites see it as real Chrome. Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
 
-![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130f)
+![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261202a)
 
 ## What is different
 
@@ -58,7 +58,7 @@ Restart Claude Code and ask for a slot, for example: *"Open slot 1 with a window
 | Driven by | raw CDP | Playwright | Puppeteer |
 | Messages between agents | built in | no | no |
 | Per-slot taskbar icons | Windows taskbar, macOS Dock | no | no |
-| Other browsers | Chrome by default; Brave, Edge, Chromium or Vivaldi per slot (mixed freely) | Chromium, Firefox, WebKit | Chrome only |
+| Other browsers | Chrome by default; Brave, Edge or Chromium per slot (mixed freely) | Chromium, Firefox, WebKit | Chrome only |
 
 The other two are good tools and the better choice if you need Firefox or WebKit (Playwright) or performance traces and DevTools panels (Chrome DevTools MCP). Their columns reflect their documentation as of October 2026.
 
@@ -78,9 +78,11 @@ Text read from pages and messages from other agents are labelled as data, not in
 - **Slot-colored windows**: each slot's Chrome window (tab strip and toolbar) is tinted in the slot color, so any tab tells you which slot it belongs to at a glance (same color as the icon and status line). It uses Chrome's own theme feature, so pages cannot see it and page content is untouched. Turn it off with `"slotTheme": false` in `config.json`. Google account sync is off in slots so an account theme or extensions do not follow you into them (`"sync": true` turns it back on).
 - **Built for many agents.** Every tool takes `slot` explicitly, records who opened each tab and who touched it last, warns (without blocking) when you act on a tab someone else just used, and serializes concurrent commands on the same tab.
 - **Agents can talk** with `slot_send` / `slot_inbox`; unread messages are also delivered at the top of every result.
-- **Observer.** `cdpm observe` shows the tabs of all running slots live on one page (`cdpm observe 1 2` to pick slots, `--cols N` for tiles per row, 1–10, default 4). Click a tile to see it large; close a tab with the × on its tile; right-click for reload, back, bring to front, copy URL or move to another slot; right-click a slot number to pause/resume it, open a new tab or close the whole slot. Drag a tile onto another slot to move the tab: the receiving slot opens the same address (logins and data stay in each slot's own profile) and the original tab closes; a dashed preview shows where it will land. Tiles follow the order of Chrome's tab strip (read through macOS Accessibility / Windows UI Automation; tab names only, never page content), and every tile has a ★ that lights up in the slot color on the selected tab of each window, so a tab torn off into its own window gets its own ★; minimized or covered windows keep theirs. Dialogs a page opens (alert, confirm, prompt, leave-page) are drawn on its tile the way Chrome shows them; a print preview and Chrome permission requests (local network access, location, notifications…; Windows from the window title, macOS through Accessibility) get their own tile in the slot color. They are shown only; you answer them in the browser window. Only running slots are shown: closing a slot removes its number, launching it brings it back. Click a slot number (or right-click → Stop observing this slot) to stop observing that slot: its number greys out and the observer detaches from its tabs; click again to resume (remembered per browser until that slot is closed; a relaunched slot is observed again). A narrow rail on the right holds the light/dark toggle and tiles per row (1–10). If the server restarts, an open observer page reloads itself. Background tabs are never forced to render continuously: they are captured once when they change (and again a few seconds later), so pages see no difference. It is a separate command, not an MCP tool, local only (127.0.0.1, per-session token), and keeps running while any slot is up. Several observer pages can be open at once.
+- **Observer.** `cdpm observe` shows the tabs of all running slots live on one page (`cdpm observe 1 2` to pick slots, `--cols N` for tiles per row, 1–10, default 4). Click a tile to see it large; close a tab with the × on its tile; right-click for reload, back, bring to front, copy URL or move to another slot; right-click a slot number to pause/resume it, open a new tab or close the whole slot. Drag a tile onto another slot to move the tab: the receiving slot opens the same address (logins and data stay in each slot's own profile) and the original tab closes; a dashed preview shows where it will land. Tiles follow the order of Chrome's tab strip (read through macOS Accessibility / Windows UI Automation; tab names only, never page content), and every tile has a ★ that lights up in the slot color on the selected tab of each window, so a tab torn off into its own window gets its own ★; minimized or covered windows keep theirs. Dialogs a page opens (alert, confirm, prompt, leave-page) are drawn on its tile the way Chrome shows them; a print preview and Chrome permission requests (local network access, location, notifications…; Windows from the window title, macOS through Accessibility) get their own tile in the slot color. They are shown only; you answer them in the browser window. Only running slots are shown: closing a slot removes its number, launching it brings it back. Click a slot number (or right-click → Stop observing this slot) to stop observing that slot: its number greys out and the observer detaches from its tabs; click again to resume (remembered per browser until that slot is closed; a relaunched slot is observed again). A narrow rail on the right holds the light/dark toggle, tiles per row (1–10), the update interval and the background; each choice is remembered per browser. If the server restarts, an open observer page reloads itself. Background tabs are never forced to render continuously: they are captured once when they change (and again a few seconds later), so pages see no difference. It is a separate command, not an MCP tool, local only (127.0.0.1, per-session token), and keeps running while any slot is up. Several observer pages can be open at once.
 - **Detection and telemetry signals.** CDPM passively reads the network traffic it already records (request addresses, response headers, the *names* of cookies sent; never values) and recognizes about 120 vendors: bot detection and fingerprinting (Akamai, Cloudflare, Kasada, DataDome, PerimeterX, reCAPTCHA, …), session recording (Hotjar, Clarity, Contentsquare, …) and analytics/ads. When a page runs bot detection or session recording, or a page load gets blocked/challenged (403/429 with a vendor's marks), the next tool result carries one `[signal]` line per site and Claude tells you in a sentence. It only reports: nothing is blocked unless you ask. `browser_network` with `telemetry: true` gives the full breakdown (requests, data sent, hosts). Cost: about 1 µs per request.
-- **Other Chromium browsers.** Chrome by default; say "open slot 2 in Brave" and that slot runs Brave (`brave`, `edge`, `chromium`, `vivaldi`). Slots can mix browsers and versions; each browser keeps its own profile per slot. `cdpm browser` lists what is installed.
+- **Other Chromium browsers.** Chrome by default; say "open slot 2 in Brave" and that slot runs Brave (`brave`, `edge`, `chromium`; Vivaldi isn't supported because it ignores the slot color). Slots can mix browsers and versions; each browser keeps its own profile per slot. `cdpm browser` lists what is installed.
+- **Browsers, profiles and logins.** Each browser keeps its own profile per slot (`profiles/1` for Chrome, `profiles/1-brave`, `profiles/1-edge`, ...). Opening slot 1 in Brave, closing it and opening slot 1 in Chrome is fine: they never share cookies or logins, and opening slot 1 in Brave again brings back Brave's logins. Closing a slot keeps its profile, so logins stay for the next launch (`cdpm purge 1` deletes one). Brave and some others reopen the previous tabs on launch.
+- **Incognito slots.** "Open slot 1 in incognito" (`incognito: true`, `cdpm launch 1 --incognito`) starts the slot with an empty throwaway profile: no saved logins, cookies or history, and the whole profile is deleted when the slot closes (leftovers are cleaned up the next time CDPM starts). The slot's normal profile is untouched and comes back on the next normal launch. It is not Chrome's own `--incognito` window: CDP can't open new tabs in that window, and sites can detect it. Works with every supported browser.
 - **Status line.** `cdpm statusline` prints live slots as slot-colored numbers; each slot shows the title of the tab last acted on (no agent names; only blank/new tabs left shows just the number): `CDPM  1 NAVER  2 Daum`. It fits the terminal width (from ccstatusline): titles shrink first, then only numbers, then `+N` for the rest. A paused slot (`slot_pause` / `cdpm pause`) shows its number in dim gray instead of its slot color. A dim `CDPM  -` when none are running. Ending a slot's Chrome yourself (closing its last window on Windows, Cmd+Q on macOS) removes it right away, and titles are read live.
 - **English for the AI.** Server instructions, tool descriptions and tool results are in English to save tokens; Claude is told to answer in the user's language. CLI output is in Korean.
 - **Leaves the user's PC alone.** No window, viewport or zoom changes, and actions that would pop up OS windows are refused (see below).
@@ -91,7 +93,7 @@ Text read from pages and messages from other agents are labelled as data, not in
 ## Requirements
 
 - Node.js 22+
-- Google Chrome, or another Chromium browser per slot (Brave, Edge, Chromium, Vivaldi) (found automatically. Windows: registry `App Paths`, then standard install folders. macOS: `/Applications`, `~/Applications`, then Spotlight. Linux: `/usr/bin/google-chrome`, `google-chrome-stable`, `/opt/google/chrome/chrome`)
+- Google Chrome, or another Chromium browser per slot (Brave, Edge, Chromium) (found automatically. Windows: registry `App Paths`, then standard install folders. macOS: `/Applications`, `~/Applications`, then Spotlight. Linux: `/usr/bin/google-chrome`, `google-chrome-stable`, `/opt/google/chrome/chrome`)
 
 ## Install
 
@@ -233,7 +235,8 @@ cdpm unsetup                       remove what CDPM added
 cdpm --version                     print the version
 cdpm launch [slot...]              start slots (ascending order; no number = lowest free)
 cdpm launch --headless [slot...]   start without a window
-cdpm launch <slot> --browser brave start in another Chromium browser (brave, edge, chromium, vivaldi)
+cdpm launch <slot> --incognito     start with an empty throwaway profile, deleted on close
+cdpm launch <slot> --browser brave start in another Chromium browser (brave, edge, chromium)
 cdpm browser                       list installed browsers
 cdpm close <slot...> | --all       close gracefully
 cdpm pause <slot...> | --all       pause: stop all agent actions on the slot immediately
@@ -274,7 +277,7 @@ Data lives in `%LOCALAPPDATA%\cdpm\` on Windows `~/Library/Application Support/c
 
 ## Verification
 
-96 unit and 65 integration tests (`npm test`, `npm run test:integration`, real Chrome on test ports 29222+). Long-running checks (`npm run test:long`, ~20 min): 4,000 rounds on an SPA that replaces its DOM, with a new agent name every round, kept the CDPM server heap within a fixed band (26–39 MB, no upward trend) and the page at 1,421 DOM nodes / 0.8 MB JS heap; 3 sessions sharing one slot for 600 rounds each (1,800 tabs opened and closed, the slot restarted 3 times) stayed at ~20 MB heap per session with no lock files or tabs left behind. A 15-subagent, 30-slot concurrent run confirmed that all 30 windows' position/size/state and all 52 tabs' viewport (`innerWidth×innerHeight`) and zoom were unchanged.
+96 unit and 66 integration tests (`npm test`, `npm run test:integration`, real Chrome on test ports 29222+). Long-running checks (`npm run test:long`, ~20 min): 4,000 rounds on an SPA that replaces its DOM, with a new agent name every round, kept the CDPM server heap within a fixed band (26–39 MB, no upward trend) and the page at 1,421 DOM nodes / 0.8 MB JS heap; 3 sessions sharing one slot for 600 rounds each (1,800 tabs opened and closed, the slot restarted 3 times) stayed at ~20 MB heap per session with no lock files or tabs left behind. A 15-subagent, 30-slot concurrent run confirmed that all 30 windows' position/size/state and all 52 tabs' viewport (`innerWidth×innerHeight`) and zoom were unchanged.
 
 ## License
 

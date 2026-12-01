@@ -7,7 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { autoSetupOnce } from './auto-setup.js';
 import { isClaudeCode, setClientName } from './client-info.js';
 import { startSweeper } from './cdp/sessions.js';
-import { startSlotWatcher, verifySlotPid } from './service.js';
+import { startSlotWatcher, verifySlotPid, sweepIncognitoProfiles } from './service.js';
 import { startTaskbarWatcher } from './taskbar/watcher.js';
 import { registerTools, serverInstructions } from './tools/register.js';
 import { VERSION } from './version.js';
@@ -31,6 +31,8 @@ export async function startServer() {
   await server.connect(new StdioServerTransport());
   startTaskbarWatcher(verifySlotPid);
   startSlotWatcher();
+  // CDPM이 꺼진 사이 끝난 시크릿 슬롯의 임시 프로필을 치운다
+  void sweepIncognitoProfiles().catch(() => undefined);
   startSweeper();
   startUpdateCheck();
 }

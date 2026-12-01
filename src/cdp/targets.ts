@@ -43,6 +43,20 @@ export async function probe(slot: number, timeoutMs = 1500): Promise<ProbeResult
 }
 
 /** 탭(page) 목록. Chrome이 돌려주는 순서 그대로 (첫 번째가 가장 최근 활성 탭). */
+/**
+ * 새 탭이 브라우저에 다 자리 잡을 때까지(주소와 제목이 생길 때까지, 최대 5초) 기다린다.
+ * 비발디는 탭을 자기 화면(웹 페이지로 만든 UI)에 끼워 넣는 동안 디버거가 먼저 붙으면 그 탭이 빈 주소로 멈춘다 (실측: 켜자마자·새 탭 직후 연결 시).
+ * 다른 브라우저는 주소·제목이 바로 생겨 거의 기다리지 않는다.
+ */
+export async function waitTabSettled(slot: number, targetId: string): Promise<void> {
+  for (let i = 0; i < 50; i++) {
+    const t = (await listPages(slot, 2000).catch(() => [] as PageTarget[])).find((x) => x.id === targetId);
+    // 주소와 제목이 둘 다 생기면 자리 잡은 것 (비발디는 켜자마자 주소만 about:blank이고 제목이 비어 있는 동안 붙으면 멈춘다)
+    if (!t || (t.url && t.title)) return;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+}
+
 export async function listPages(slot: number, timeoutMs = 10_000): Promise<PageTarget[]> {
   return (await listPagesAndPrints(slot, timeoutMs)).pages;
 }

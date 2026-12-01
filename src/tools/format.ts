@@ -63,7 +63,7 @@ export function formatMessages(msgs: Message[]): string[] {
 }
 
 export function formatSlotStatus(slot: number, rec: SlotRecord, tabs: TabView[] | null): string {
-  const mode = rec.headless ? ' · headless' : '';
+  const mode = (rec.headless ? ' · headless' : '') + (rec.incognito ? ' · incognito' : '') + (rec.browser ? ` · ${rec.browser}` : '');
   const lines = [`[Slot ${slot}] port ${portOf(slot)}${mode} · ${tabs ? `${tabs.length}` : '?'} tab(s) · launched by: ${rec.launchedBy ?? '(external)'} (${ago(rec.launchedAt)})`];
   if (rec.summary) lines.push(`  summary: ${rec.summary.agent} — ${rec.summary.text} (${ago(rec.summary.at)})`);
   if (tabs) lines.push(...tabLines(tabs, undefined, true).map((l) => `  ${l}`));

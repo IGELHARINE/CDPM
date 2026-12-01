@@ -14,7 +14,7 @@ import { listPrintPreviews, probe } from '../cdp/targets.js';
 import { bubbleDetail, bubbleLine, hostsOf, permissionBubbles, pressBubble } from '../chrome/bubbles.js';
 import { describeProxy, parseProxy, type ProxySpec } from '../chrome/proxy.js';
 import { isClaudeCode } from '../client-info.js';
-import { browserSpec } from '../chrome/finder.js';
+import { browserLabel } from '../chrome/finder.js';
 import { CdpmError } from '../errors.js';
 import { withSlotLock } from '../registry/lock.js';
 import { pausedInfo, pausedRefusal, pauseSlots, resumeSlots } from '../pause.js';
@@ -409,11 +409,12 @@ export function registerTools(server: McpServer) {
       urls: z.array(z.string()).optional().describe('Per-slot start URLs, paired in slots order (count: launch order). "" = blank tab. E.g. slots [1,2], urls ["https://www.wehago.com", "https://test.igel.kr"] → 1 opens wehago, 2 opens test.igel.kr'),
       agent: agentArg,
       headless: z.boolean().optional().describe('false = windowed (visible), true = headless (hidden). true only if the user says "headless/hidden/no window", false for "visible/headful". If unstated, omit and ask first (no guessing). Applies only on first launch'),
-      browser: z.enum(['chrome', 'brave', 'edge', 'chromium', 'vivaldi']).optional().describe('Default Chrome: omit it. Only when the user asks to open the slot in another Chromium-based browser (e.g. "브레이브로", "in Edge"). Applies to every slot in this call; for different browsers per slot, call once per browser. Each browser keeps its own profile per slot, so logins are separate.'),
+      browser: z.enum(['chrome', 'brave', 'edge', 'chromium']).optional().describe('Default Chrome: omit it. Only when the user asks to open the slot in another Chromium-based browser (e.g. "브레이브로", "in Edge"). Applies to every slot in this call; for different browsers per slot, call once per browser. Each browser keeps its own profile per slot, so logins are separate.'),
       proxy: z.string().optional().describe('Only when the user asks for a proxy (never otherwise). As given: "1.2.3.4:8080", "http://user:pass@host:port", "socks5://host:port", "host:port:user:pass", etc. Applies to all launched slots, first launch only'),
       proxies: z.array(z.string()).optional().describe('Per-slot proxies, paired in slots order (count: launch order)'),
+      incognito: z.boolean().optional().describe('Only when the user asks for incognito/private/secret ("시크릿", "시크릿 모드로"): starts the slot with an empty throwaway profile (no saved logins or cookies; everything is deleted when the slot closes). The slot\'s normal profile is left untouched and comes back on the next normal launch. First launch only'),
     },
-  }, async ({ slot: wanted, slots: wantedList, count, agent, headless, url, urls, proxy, proxies, browser }) => guard(async () => {
+  }, async ({ slot: wanted, slots: wantedList, count, agent, headless, url, urls, proxy, proxies, browser, incognito }) => guard(async () => {
     const me = agent ?? DEFAULT_AGENT;
     const picked = !wantedList?.length && wanted === undefined;
     let targets: number[];
@@ -459,13 +460,13 @@ export function registerTools(server: McpServer) {
       let slot = asked;
       let launched: boolean;
       try {
-        ({ launched } = await launchSlot(slot, me, { headless, url: startUrl.get(asked), proxy: proxyOf.get(asked), browser }));
+        ({ launched } = await launchSlot(slot, me, { headless, url: startUrl.get(asked), proxy: proxyOf.get(asked), browser, incognito }));
         // 번호 없이 "하나 켜 줘"였는데 그 사이 다른 세션이 같은 빈 슬롯을 먼저 켰으면, 남의 슬롯에 붙지 않고 다음 빈 슬롯을 켠다
         for (let tries = 0; picked && headless !== undefined && !launched && tries < 3; tries++) {
           const next = (await freeSlots(targets.length + 1)).find((n) => !targets.includes(n));
           if (next === undefined) break;
           slot = next;
-          ({ launched } = await launchSlot(slot, me, { headless, url: startUrl.get(asked), proxy: proxyOf.get(asked), browser }));
+          ({ launched } = await launchSlot(slot, me, { headless, url: startUrl.get(asked), proxy: proxyOf.get(asked), browser, incognito }));
         }
       } catch (e) {
         // 하나가 실패해도 이미 켠 슬롯은 알려야 한다 (오류만 돌려주면 켜진 슬롯이 보고에서 빠진다)
@@ -478,8 +479,8 @@ export function registerTools(server: McpServer) {
       if (launched) await recordAction(slot, '', me, 'launch', undefined, !agent);
       const running = readRegistry().slots[String(slot)];
       const mode = running?.headless ? 'headless' : 'windowed';
-      const name = running?.browser ? browserSpec(running.browser).label : 'Chrome';
-      const via = running?.proxy ? `, proxy ${running.proxy}` : '';
+      const name = running?.browser ? browserLabel(running.browser) : 'Chrome';
+      const via = (running?.proxy ? `, proxy ${running.proxy}` : '') + (running?.incognito ? ', incognito: empty throwaway profile, deleted on close' : '');
       let line = launched ? `Started slot ${slot} ${name} ${mode} (port ${portOf(slot)}${via})${startUrl.get(slot) ? ` → opening ${truncate(startUrl.get(slot)!, 60)}` : ''}.` : `Slot ${slot} ${name} already running; attached.`;
       if (!launched && startUrl.get(slot)) line += ` [note] The start URL was not opened (the slot was already running); navigate or open a tab yourself.`;
       if (!launched && browser && (browser === 'chrome' ? !!running?.browser : running?.browser !== browser)) {
@@ -487,6 +488,9 @@ export function registerTools(server: McpServer) {
       }
       if (!launched && headless !== undefined && headless !== !!running?.headless) {
         line += ` [warning] Already running ${mode}, attached as is. To change, browser_close then launch again.`;
+      }
+      if (!launched && incognito !== undefined && incognito !== !!running?.incognito) {
+        line += ` [warning] Already running ${running?.incognito ? 'incognito' : 'with its normal profile'}, attached as is. To change, browser_close then launch again${incognito ? ' with incognito: true' : ''}.`;
       }
       const askedProxy = proxyOf.get(slot);
       if (!launched && askedProxy && running?.proxy !== describeProxy(askedProxy)) {
@@ -545,10 +549,11 @@ export function registerTools(server: McpServer) {
     for (let i = 0; rec?.pid && i < 50 && pidAlive(rec.pid); i++) await sleep(100);
     // 끝내 닫히지 않았으면(페이지가 "나가시겠습니까?"로 붙잡는 등) 닫았다고 하지 않고 기록도 그대로 둔다
     if ((await probe(slot, 1500)).state === 'chrome') {
-      return textResult([...warnings, `Slot ${slot} Chrome did not close within 10s (a page may be asking to confirm leaving). It is still running; check its tabs or try again.`].join('\n'), true);
+      return textResult([...warnings, `Slot ${slot} ${rec?.browser ? browserLabel(rec.browser) : 'Chrome'} did not close within 10s (a page may be asking to confirm leaving). It is still running; check its tabs or try again.`].join('\n'), true);
     }
     await forgetSlot(slot);
-    return textResult([...warnings, `Closed slot ${slot} Chrome. The profile is kept, so logins persist next launch.`].join('\n'));
+    const closedName = rec?.browser ? browserLabel(rec.browser) : 'Chrome';
+    return textResult([...warnings, rec?.incognito ? `Closed slot ${slot} ${closedName} (incognito): its throwaway profile is being deleted; the slot's normal profile is untouched.` : `Closed slot ${slot} ${closedName}. The profile is kept, so logins persist next launch.`].join('\n'));
   })));
 
   server.registerTool('browser_tabs', {

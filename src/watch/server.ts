@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import { CdpConnection } from '../cdp/client.js';
-import { listPages, listPagesAndPrints, probe, type PageTarget } from '../cdp/targets.js';
+import { listPages, listPagesAndPrints, probe, type PageTarget, waitTabSettled } from '../cdp/targets.js';
 import { bubbleDetail, hostsOf, permissionBubbles, type BubbleDetail } from '../chrome/bubbles.js';
 import { macPermissionBubbles, macTabStrip, stopMacBubbles, type StripTab } from '../chrome/mac-bubbles.js';
 import { stopWinTabs, winTabStrip } from '../chrome/win-tabs.js';
@@ -101,6 +101,7 @@ interface SlotInfo {
   color: string;
   running: boolean;
   headless?: boolean;
+  incognito?: boolean;
   paused?: { agent: string; at: string };
   proxy?: boolean;
   /** Chrome이 아닌 브라우저로 켠 슬롯이면 그 이름 (brave 등) */
@@ -184,6 +185,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
 
   async function watchTab(slot: number, t: TabState, wsUrl: string) {
     try {
+      await waitTabSettled(slot, t.targetId);   // 비발디: 자리 잡기 전에 붙으면 탭이 멈춘다
       t.conn = await CdpConnection.connect(wsUrl, 5000);
     } catch {
       t.watching = false;
@@ -320,7 +322,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       } catch {
         pages = undefined;
       }
-      const info: SlotInfo = { no, color: colorOf(no), running: !!pages, ...(rec?.launchedAt ? { run: rec.launchedAt } : {}), headless: rec?.headless, paused: rec?.paused, proxy: !!rec?.proxy, ...(rec?.browser ? { browser: rec.browser } : {}), tabs: [] };
+      const info: SlotInfo = { no, color: colorOf(no), running: !!pages, ...(rec?.launchedAt ? { run: rec.launchedAt } : {}), headless: rec?.headless, incognito: rec?.incognito, paused: rec?.paused, proxy: !!rec?.proxy, ...(rec?.browser ? { browser: rec.browser } : {}), tabs: [] };
       // 인쇄 창은 탭이 아니라 따로 잡히는 대상이다 (어느 탭 것인지 Chrome이 알려 주지 않는다). 따로 한 칸으로 보여 준다
       const printIds = new Set(prints.map((x) => x.id));
       for (const p of [...(pages ?? []), ...(pages ? prints : [])]) {

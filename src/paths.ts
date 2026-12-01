@@ -16,6 +16,8 @@ export const paths = {
   cursors: (slot: number) => path.join(cdpmHome(), 'messages', `${slot}.cursors.json`),
   /** 슬롯 프로필. Chrome은 profiles/N 그대로, 다른 브라우저는 profiles/N-brave 처럼 따로 (버전이 다른 브라우저가 한 프로필을 열면 깨지거나 로그인이 풀린다) */
   profile: (slot: number, browser?: string) => path.join(cdpmHome(), 'profiles', browser && browser !== 'chrome' ? `${slot}-${browser}` : String(slot)),
+  /** 시크릿(일회용) 슬롯 프로필을 두는 곳. 슬롯을 끄면 그 폴더를 지운다 */
+  incognitoRoot: () => path.join(cdpmHome(), 'incognito'),
   icon: (slot: number) => path.join(cdpmHome(), 'icons', `${slot}.ico`),
   config: () => path.join(cdpmHome(), 'config.json'),
   /** 슬롯 켜기·끄기 잠금 (여러 Claude 세션이 같은 슬롯을 동시에 켜거나 끄지 않게) */

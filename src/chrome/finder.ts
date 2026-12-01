@@ -36,12 +36,23 @@ export const BROWSERS: Record<string, BrowserSpec> = {
   brave: { label: 'Brave', winExe: 'brave.exe', winRel: ['BraveSoftware\\Brave-Browser\\Application\\brave.exe'], macApp: 'Brave Browser.app', macExe: 'Brave Browser', bundleId: 'com.brave.Browser', linux: ['/usr/bin/brave-browser', '/usr/bin/brave', '/opt/brave.com/brave/brave', '/snap/bin/brave'] },
   edge: { label: 'Microsoft Edge', winExe: 'msedge.exe', winRel: ['Microsoft\\Edge\\Application\\msedge.exe'], macApp: 'Microsoft Edge.app', macExe: 'Microsoft Edge', bundleId: 'com.microsoft.edgemac', linux: ['/usr/bin/microsoft-edge', '/usr/bin/microsoft-edge-stable', '/opt/microsoft/msedge/msedge'] },
   chromium: { label: 'Chromium', winExe: 'chrome.exe', winRel: ['Chromium\\Application\\chrome.exe'], macApp: 'Chromium.app', macExe: 'Chromium', bundleId: 'org.chromium.Chromium', linux: ['/usr/bin/chromium', '/usr/bin/chromium-browser', '/snap/bin/chromium'] },
-  vivaldi: { label: 'Vivaldi', winExe: 'vivaldi.exe', winRel: ['Vivaldi\\Application\\vivaldi.exe'], macApp: 'Vivaldi.app', macExe: 'Vivaldi', bundleId: 'com.vivaldi.Vivaldi', linux: ['/usr/bin/vivaldi', '/usr/bin/vivaldi-stable', '/opt/vivaldi/vivaldi'] },
 };
 
 /** 설정의 browser 값을 확인한다. 없으면 chrome, 모르는 이름이면 오류. */
+/** 지원을 뺀 브라우저와 이유 */
+const DROPPED: Record<string, string> = {
+  vivaldi: 'Vivaldi is not supported: it ignores the slot color theme (its windows can\'t be told apart by color) and its tabs freeze when a debugger attaches early. Use chrome, brave, edge or chromium.',
+};
+
+/** 표시용 이름 (모르는 이름이어도 오류 없이) */
+export function browserLabel(name: string | undefined): string {
+  const key = (name ?? 'chrome').trim().toLowerCase();
+  return BROWSERS[key]?.label ?? (key.charAt(0).toUpperCase() + key.slice(1));
+}
+
 export function browserSpec(name: string | undefined): BrowserSpec {
   const key = (name ?? 'chrome').trim().toLowerCase();
+  if (DROPPED[key]) throw new CdpmError(DROPPED[key]);
   const spec = BROWSERS[key];
   if (!spec) throw new CdpmError(`Unknown browser "${name}". Only Chromium-based browsers work: ${Object.keys(BROWSERS).join(', ')}.`);
   return spec;

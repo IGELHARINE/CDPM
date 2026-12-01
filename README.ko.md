@@ -4,7 +4,7 @@
 
 [English README](README.md)
 
-![CDPM: Claude Code 에이전트를 위한 번호 붙은 Chrome 슬롯](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261130f)
+![CDPM: Claude Code 에이전트를 위한 번호 붙은 Chrome 슬롯](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261202a)
 
 CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 두고, 여러 Claude Code 세션과 서브에이전트가 번호만으로 조종하게 해 주는 MCP 서버입니다. *"3번 켜줘"*, *"1번에서 로그인하고 2번에서 양식 채워줘"* 식으로 씁니다. 슬롯마다 프로필이 따로 있는 평범한 Chrome이라, 로그인이 다음에도 유지되고 사람이 쓰는 브라우저와 똑같습니다.
 
@@ -14,21 +14,21 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 ## 시연
 
-헤드리스 슬롯 2~6번에 Claude Code 서브에이전트 5개를 하나씩 맡겼습니다: 날씨 지도, three.js 3D 예제, 뉴스, 지도, GitHub 인기 저장소. 옵저버 한 페이지에서 모든 슬롯을 실시간으로 보고, 칸마다 에이전트의 마지막 동작이 나옵니다. 실제 실행 화면입니다 (다섯 개 모두 2분 31초 만에 끝남).
+헤드리스 슬롯 2~6번에 에이전트 5개를 하나씩 맡겨 MCP 서버로 조작했습니다: 날씨 지도, three.js 3D 예제, 위키백과, 지도, GitHub. Chrome·Brave·Chromium을 섞었고 4번은 시크릿입니다. 옵저버 한 페이지에서 모든 슬롯을 실시간으로 보고, 칸마다 에이전트의 마지막 동작이 나옵니다. 실제 실행 화면입니다.
 
-![슬롯 5개가 동시에 일하는 모습을 옵저버로 보기](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261130f)
+![슬롯 5개가 동시에 일하는 모습을 옵저버로 보기](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202a)
 
 ## 옵저버(관제 화면)
 
-`cdpm observe`로 켜져 있는 모든 슬롯을 한 페이지에서 실시간으로 봅니다. 슬롯마다 한 줄, 탭은 탭 줄 순서대로, 창마다 맨 앞 탭의 ★에 불이 들어오고, 칸마다 에이전트의 마지막 동작이 나옵니다. 아래는 시험 중인 슬롯 5개입니다 (1번 창 모드, 2~5번 창 없음). 화면을 받는 간격(1·2·5·10·30초, 또는 `cdpm observe --interval 5`)을 고를 수 있습니다. 길게 할수록 Chrome과 옵저버가 덜 바쁩니다. 크게 본 칸은 그대로 빠릅니다.
+`cdpm observe`로 켜져 있는 모든 슬롯을 한 페이지에서 실시간으로 봅니다. 슬롯마다 한 줄, 탭은 탭 줄 순서대로, 창마다 맨 앞 탭의 ★에 불이 들어오고, 칸마다 에이전트의 마지막 동작이 나옵니다. 칸은 슬롯 색 유리 카드이고, 창마다 앞에 보이는 탭이 빛납니다. 아래는 실제로 돌린 슬롯 5개입니다 (창 없음, Chrome·Brave·Chromium, 4번 시크릿). 오른쪽 세로 줄에서 화면을 받는 간격(0.25초~30초, 또는 `cdpm observe --interval 5`. 길게 할수록 Chrome과 옵저버가 덜 바쁨)과 배경(없음·점·성근 점·격자·십자·사선·블루프린트·슬롯 색 빛·질감, 기본 성근 점)을 고릅니다.
 
-![옵저버: 슬롯 5개를 한 페이지에서](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261130f)
+![옵저버: 슬롯 5개를 한 페이지에서](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202a)
 
 ## 봇 탐지 시험
 
 슬롯은 평소 쓰는 크롬 그대로라, 사이트는 실제 크롬으로 봅니다. CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 국내 대형 티켓 예매 사이트, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile, Cloudflare 챌린지 (2026-11-30, Chrome 158). 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
 
-![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261130f)
+![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261202a)
 
 ## 무엇이 다른가
 
@@ -58,7 +58,7 @@ Claude Code를 다시 시작하고, 예를 들어 *"1번 슬롯 창으로 켜서
 | 조작 방식 | CDP 직접 | Playwright | Puppeteer |
 | 에이전트끼리 메시지 | 기본 제공 | 없음 | 없음 |
 | 슬롯별 작업표시줄 아이콘 | Windows 작업표시줄, macOS Dock | 없음 | 없음 |
-| 다른 브라우저 | 기본 Chrome, 슬롯마다 Brave·Edge·Chromium·Vivaldi (섞어 써도 됨) | Chromium, Firefox, WebKit | Chrome만 |
+| 다른 브라우저 | 기본 Chrome, 슬롯마다 Brave·Edge·Chromium (섞어 써도 됨) | Chromium, Firefox, WebKit | Chrome만 |
 
 두 도구 모두 좋은 도구입니다. Firefox·WebKit이 필요하면 Playwright MCP, 성능 기록이나 DevTools 패널이 필요하면 Chrome DevTools MCP가 더 맞습니다. 두 도구 칸은 2026년 10월 기준 각 문서를 바탕으로 정리했습니다.
 
@@ -78,9 +78,11 @@ Claude Code를 다시 시작하고, 예를 들어 *"1번 슬롯 창으로 켜서
 - **슬롯 색 창**: 슬롯 Chrome의 창(탭 줄·툴바)이 그 슬롯 색으로 나옵니다. 어느 탭을 보고 있든 창 색만 보면 몇 번 슬롯인지 알 수 있습니다 (아이콘·상태줄과 같은 색). Chrome 자체의 테마 기능이라 페이지는 알 수 없고 페이지 내용도 바뀌지 않습니다. `config.json`의 `"slotTheme": false`로 끕니다. 계정 테마·확장 프로그램이 슬롯에 따라 들어오지 않도록 슬롯에서는 Google 계정 동기화를 끕니다 (`"sync": true`로 켬).
 - **여러 에이전트용 설계**: 모든 도구에 `slot`을 명시합니다. 탭마다 누가 열었고 누가 마지막으로 건드렸는지 기록하고, 남이 최근에 쓴 탭을 조작하면 막지 않고 알려 줍니다. 같은 탭에 동시에 온 명령은 줄 세워 하나씩 실행합니다.
 - **에이전트끼리 대화**: `slot_send` / `slot_inbox`. 안 읽은 메시지는 모든 도구 결과 맨 위에도 붙습니다.
-- **관제 화면(옵저버)**: `cdpm observe`가 켜진 슬롯들의 탭 화면을 한 페이지에 실시간으로 모아 보여 줍니다 (`cdpm observe 1 2`로 슬롯을 고르고, `--cols N`으로 한 줄 칸 수 1~10을 정합니다. 기본 4). 칸을 누르면 크게 보고, 칸 오른쪽 위 ×로 탭을 바로 닫습니다. 칸에 오른쪽 클릭하면 새로고침·뒤로·창에서 앞으로·주소 복사·다른 슬롯으로 옮기기, 슬롯 번호에 오른쪽 클릭하면 멈추기·다시 시작·새 탭·슬롯 통째로 닫기가 있습니다. 칸을 다른 슬롯으로 끌어 놓으면 받는 슬롯에서 같은 주소를 열고 원래 탭을 닫습니다 (로그인·데이터는 옮기지 않고 슬롯마다 자기 프로필 그대로). 끄는 동안 놓일 자리에 점선 미리보기 칸이 보입니다. 칸은 크롬 탭 줄과 같은 순서로 놓이고(맥은 손쉬운 사용, 윈도우는 UI 자동화로 탭 이름만 읽음. 페이지 내용은 읽지 않음), 모든 칸에 흐린 ★가 있고, 창마다 그 창에서 선택된 탭의 ★에 슬롯 색으로 불이 들어옵니다. 탭을 끌어 창을 따로 떼면 그 창에도 ★가 붙고, 창을 최소화하거나 가려도 그대로입니다. 페이지가 띄운 알림창(alert·confirm·prompt·떠나기 확인)은 크롬이 그리는 모양 그대로 그 칸에 보이고, 인쇄 미리보기와 크롬 권한 요청(로컬 네트워크 접근, 위치, 알림 등. Windows는 창 제목으로, macOS는 손쉬운 사용 권한으로 읽음)은 슬롯 색 테두리의 따로 한 칸으로 보입니다. 보여 주기만 하고 답은 브라우저 창에서 합니다. 켜진 슬롯만 보이고, 슬롯을 끄면 그 숫자가 사라졌다가 다시 켜면 나타납니다. 슬롯 번호를 클릭하거나 오른쪽 클릭 → Stop observing this slot으로 그 슬롯만 옵저버를 끌 수 있습니다(번호가 회색이 되고 그 슬롯 탭에서 손을 뗌, 다시 누르면 켜짐, 그 슬롯을 끄기 전까지 이 브라우저에 기억. 다시 켠 슬롯은 기본값으로 보임). 오른쪽 좁은 세로 줄에서 밝은·어두운 테마와 한 줄 칸 수(1~10)를 고릅니다. 관제 서버가 다시 켜지면 열려 있던 관제 페이지가 스스로 새로고침합니다. 뒤에 숨은 탭을 계속 그리게 하지 않고 바뀔 때만(그리고 몇 초 뒤 한 번 더) 찍으므로 페이지가 알아챌 변화가 없습니다. MCP 도구가 아니라 별도 명령이고, 이 PC 안에서만 열리며(127.0.0.1, 실행마다 바뀌는 표), 슬롯이 하나라도 켜져 있으면 꺼지지 않습니다. 여러 창에서 동시에 열어도 됩니다.
+- **관제 화면(옵저버)**: `cdpm observe`가 켜진 슬롯들의 탭 화면을 한 페이지에 실시간으로 모아 보여 줍니다 (`cdpm observe 1 2`로 슬롯을 고르고, `--cols N`으로 한 줄 칸 수 1~10을 정합니다. 기본 4). 칸을 누르면 크게 보고, 칸 오른쪽 위 ×로 탭을 바로 닫습니다. 칸에 오른쪽 클릭하면 새로고침·뒤로·창에서 앞으로·주소 복사·다른 슬롯으로 옮기기, 슬롯 번호에 오른쪽 클릭하면 멈추기·다시 시작·새 탭·슬롯 통째로 닫기가 있습니다. 칸을 다른 슬롯으로 끌어 놓으면 받는 슬롯에서 같은 주소를 열고 원래 탭을 닫습니다 (로그인·데이터는 옮기지 않고 슬롯마다 자기 프로필 그대로). 끄는 동안 놓일 자리에 점선 미리보기 칸이 보입니다. 칸은 크롬 탭 줄과 같은 순서로 놓이고(맥은 손쉬운 사용, 윈도우는 UI 자동화로 탭 이름만 읽음. 페이지 내용은 읽지 않음), 모든 칸에 흐린 ★가 있고, 창마다 그 창에서 선택된 탭의 ★에 슬롯 색으로 불이 들어옵니다. 탭을 끌어 창을 따로 떼면 그 창에도 ★가 붙고, 창을 최소화하거나 가려도 그대로입니다. 페이지가 띄운 알림창(alert·confirm·prompt·떠나기 확인)은 크롬이 그리는 모양 그대로 그 칸에 보이고, 인쇄 미리보기와 크롬 권한 요청(로컬 네트워크 접근, 위치, 알림 등. Windows는 창 제목으로, macOS는 손쉬운 사용 권한으로 읽음)은 슬롯 색 테두리의 따로 한 칸으로 보입니다. 보여 주기만 하고 답은 브라우저 창에서 합니다. 켜진 슬롯만 보이고, 슬롯을 끄면 그 숫자가 사라졌다가 다시 켜면 나타납니다. 슬롯 번호를 클릭하거나 오른쪽 클릭 → Stop observing this slot으로 그 슬롯만 옵저버를 끌 수 있습니다(번호가 회색이 되고 그 슬롯 탭에서 손을 뗌, 다시 누르면 켜짐, 그 슬롯을 끄기 전까지 이 브라우저에 기억. 다시 켠 슬롯은 기본값으로 보임). 오른쪽 좁은 세로 줄에서 밝은·어두운 테마, 한 줄 칸 수(1~10), 화면 받는 간격, 배경을 고릅니다 (고른 값은 그 브라우저에 기억). 관제 서버가 다시 켜지면 열려 있던 관제 페이지가 스스로 새로고침합니다. 뒤에 숨은 탭을 계속 그리게 하지 않고 바뀔 때만(그리고 몇 초 뒤 한 번 더) 찍으므로 페이지가 알아챌 변화가 없습니다. MCP 도구가 아니라 별도 명령이고, 이 PC 안에서만 열리며(127.0.0.1, 실행마다 바뀌는 표), 슬롯이 하나라도 켜져 있으면 꺼지지 않습니다. 여러 창에서 동시에 열어도 됩니다.
 - **봇 탐지·텔레메트리 신호 알림**: 원래 기록하던 네트워크 정보(요청 주소, 응답 머리글, 보낸 쿠키의 *이름*. 값은 보지 않음)만 보고 약 120개 업체를 알아봅니다. 봇 탐지·기기 지문(Akamai, Cloudflare, Kasada, DataDome, PerimeterX, reCAPTCHA 등), 세션 녹화(Hotjar, Clarity, Contentsquare 등), 분석·광고입니다. 페이지에 봇 탐지나 세션 녹화가 있거나 페이지 접속이 막히면(업체 표시가 있는 403·429), 다음 도구 결과에 사이트마다 `[signal]` 한 줄이 붙고 Claude가 한 문장으로 알려 줍니다. 알리기만 하고, 막으라고 하기 전에는 아무것도 막지 않습니다. 자세한 내역은 `browser_network`의 `telemetry: true`로 봅니다. 요청 하나에 약 1µs라 속도에 영향이 없습니다.
-- **다른 크로미움 브라우저**: 기본은 Chrome이고, "2번은 브레이브로 켜 줘"처럼 말하면 그 슬롯만 그 브라우저로 켭니다 (`brave`, `edge`, `chromium`, `vivaldi`). 슬롯마다 브라우저·버전이 달라도 되고, 브라우저마다 슬롯 프로필이 따로입니다. `cdpm browser`로 설치된 것을 봅니다.
+- **다른 크로미움 브라우저**: 기본은 Chrome이고, "2번은 브레이브로 켜 줘"처럼 말하면 그 슬롯만 그 브라우저로 켭니다 (`brave`, `edge`, `chromium`. 비발디는 슬롯 색이 적용되지 않아 지원하지 않습니다). 슬롯마다 브라우저·버전이 달라도 되고, 브라우저마다 슬롯 프로필이 따로입니다. `cdpm browser`로 설치된 것을 봅니다.
+- **브라우저·프로필·로그인**: 슬롯마다 브라우저별로 프로필이 따로 있습니다(크롬은 `profiles/1`, `profiles/1-brave`, `profiles/1-edge` …). 1번을 브레이브로 켰다가 끄고 1번을 크롬으로 켜도 문제없습니다. 쿠키·로그인은 서로 섞이지 않고, 다시 1번을 브레이브로 켜면 브레이브의 로그인이 그대로 돌아옵니다. 슬롯을 꺼도 프로필은 남아 다음에 켤 때 로그인이 유지됩니다(지우려면 `cdpm purge 1`). 브레이브 등은 켤 때 이전 탭을 다시 엽니다.
+- **시크릿 슬롯**: "1번 시크릿으로 열어줘"(`incognito: true`, `cdpm launch 1 --incognito`)라고 하면 빈 임시 프로필로 켭니다. 저장된 로그인·쿠키·기록이 없고, 슬롯을 끄면 그 프로필을 통째로 지웁니다(남은 것은 CDPM이 다음에 켜질 때 치웁니다). 그 슬롯의 평소 프로필은 건드리지 않아, 다음에 그냥 켜면 원래 로그인이 그대로입니다. 크롬 자체의 시크릿 창(`--incognito`)이 아닙니다: 그 창에는 CDP로 새 탭을 열 수 없고 사이트가 알아챌 수 있어서입니다. 지원하는 모든 브라우저에서 됩니다.
 - **상태줄**: `cdpm statusline`이 떠 있는 슬롯을 슬롯 색 번호와 마지막으로 조작한 탭의 제목으로 출력합니다 (`CDPM  1 NAVER  2 Daum`). 에이전트 이름은 넣지 않습니다.
 - **AI용 글은 영어**: 서버 안내, 도구 설명, 도구 결과는 토큰을 아끼려고 영어로 되어 있습니다. Claude는 사용자가 쓰는 언어(한국어 등)로 답하도록 안내받습니다. CLI 출력은 한국어입니다.
 - **사용자 PC를 건드리지 않습니다**: 창 크기·위치·뷰포트·확대 비율을 바꾸지 않고, OS 창(파일 선택·메일 앱 등)을 띄우는 동작은 거부합니다. 아래 "하지 않는 것"을 참고하십시오.
@@ -91,7 +93,7 @@ Claude Code를 다시 시작하고, 예를 들어 *"1번 슬롯 창으로 켜서
 ## 필요한 것
 
 - Node.js 22 이상
-- Google Chrome, 또는 슬롯마다 다른 크로미움 브라우저(Brave, Edge, Chromium, Vivaldi) (자동으로 찾습니다. Windows: 레지스트리 `App Paths` → 표준 설치 폴더. macOS: `/Applications` → `~/Applications` → Spotlight. Linux: `/usr/bin/google-chrome` → `google-chrome-stable` → `/opt/google/chrome/chrome`)
+- Google Chrome, 또는 슬롯마다 다른 크로미움 브라우저(Brave, Edge, Chromium) (자동으로 찾습니다. Windows: 레지스트리 `App Paths` → 표준 설치 폴더. macOS: `/Applications` → `~/Applications` → Spotlight. Linux: `/usr/bin/google-chrome` → `google-chrome-stable` → `/opt/google/chrome/chrome`)
 
 ## 설치
 
@@ -293,7 +295,8 @@ cdpm unsetup                        CDPM이 넣은 위 설정 빼기
 cdpm --version                      버전 보기
 cdpm launch [슬롯...]                슬롯 켜기 (여러 개면 작은 번호부터, 번호 없으면 비어 있는 가장 작은 슬롯)
 cdpm launch --headless [슬롯...]     창 없이 켜기
-cdpm launch <슬롯> --browser brave   다른 크로미움 브라우저로 켜기 (brave · edge · chromium · vivaldi)
+cdpm launch <슬롯> --incognito       시크릿: 빈 임시 프로필로 켜고 끄면 삭제
+cdpm launch <슬롯> --browser brave   다른 크로미움 브라우저로 켜기 (brave · edge · chromium)
 cdpm browser                        설치된 브라우저 보기
 cdpm close <슬롯...> | --all         정상 종료
 cdpm pause <슬롯...> | --all         멈추기: 그 슬롯의 에이전트 조작을 바로 모두 막음
@@ -349,7 +352,7 @@ Windows `%LOCALAPPDATA%\cdpm\`, macOS `~/Library/Application Support/cdpm/`, Lin
 
 ## 검증
 
-- 단위 테스트 96개, 통합 테스트 65개 (`npm test`, `npm run test:integration` — 테스트 포트 29222~로 진짜 Chrome 사용)
+- 단위 테스트 96개, 통합 테스트 66개 (`npm test`, `npm run test:integration` — 테스트 포트 29222~로 진짜 Chrome 사용)
 - 오래 켜 두기 시험 (`npm run test:long`, 약 20분): 화면을 계속 새로 그리는 SPA에서 반복마다 새 에이전트 이름으로 4,000회 → CDPM 서버 힙은 일정한 범위(26~39MB) 안에서만 오르내리고 계속 늘지 않음, 페이지는 요소 1,421개·JS 힙 0.8MB 그대로. 세션 3개가 한 슬롯을 600회씩 동시에 사용(탭 1,800개 열고 닫기, 중간에 슬롯 3번 재시작) → 세션마다 힙 약 20MB 그대로, 남은 잠금 파일·탭 없음.
 - 서브에이전트 15명이 슬롯 30개를 동시에 쓰는 실사용 테스트: 테스트 전후로 창 30개 위치·크기·상태, 탭 52개 뷰포트(`innerWidth×innerHeight`), 확대 비율이 모두 그대로임을 확인
 

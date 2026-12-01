@@ -1,6 +1,6 @@
 // 살아 있는 슬롯 Chrome 창들에 작업표시줄 아이콘을 적용하고, 새로 생긴 창에도 계속 맞춰 준다.
 import { chromeArgs } from '../chrome/launcher.js';
-import { browserSpec, findBrowser } from '../chrome/finder.js';
+import { browserLabel, findBrowser } from '../chrome/finder.js';
 import { readRegistry } from '../registry/store.js';
 import { portOf } from '../slots.js';
 import { pidAlive } from '../util.js';
@@ -45,7 +45,7 @@ export function applyTaskbar(slot: number, pid: number | undefined): number {
       w.setAppProps(hwnd, {
         appId,
         relaunchCommand: command,
-        displayName: `${rec?.browser ? browserSpec(rec.browser).label : 'Chrome'} ${slot}번 (${portOf(slot)})`,
+        displayName: `${rec?.browser ? browserLabel(rec.browser) : 'Chrome'} ${slot}번 (${portOf(slot)})`,
         iconPath,
       });
       applied++;
