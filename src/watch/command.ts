@@ -102,5 +102,6 @@ export async function watchCommand(args: string[]): Promise<void> {
   if (Number(flag('--interval'))) q.set('every', String(Number(flag('--interval'))));
   const url = `http://127.0.0.1:${port}/${q.size ? `?${q}` : ''}`;
   if (!args.includes('--no-open')) openInBrowser(url);
-  console.log(`관제 화면: ${url}${slots.length ? ` (${slots.join('·')}번 슬롯)` : ' (켜져 있는 슬롯 전부)'}`);
+  console.log(`관제 화면: ${url}${slots.length ? ` (${slots.join('·')}번 슬롯만 켜 두고 나머지는 옵저버 끔. 번호를 누르면 다시 보여요)` : ' (켜져 있는 슬롯 전부)'}`);
+  console.log('다른 PC 슬롯도 여기서 보고 쓰려면: 두 PC 모두 같은 Tailscale 계정으로 로그인하고, 그 PC에서 `cdpm serve`를 켜 두세요.');
 }

@@ -204,18 +204,26 @@ body.light .bg-cross { background-image: url("data:image/svg+xml;utf8,<svg xmlns
 #menu .danger { color: #ff8a80; }
 #toast { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 70; background: var(--toastBg); color: var(--toastInk); padding: 7px 16px; border-radius: 999px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(0,0,0,.4); opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 80vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toast.on { opacity: 1; }
-#serveHint { position: fixed; right: 76px; bottom: 16px; z-index: 65; width: 330px; padding: 14px 14px 12px; border-radius: 14px; background: var(--pop); border: 1px solid var(--popLine); box-shadow: 0 18px 50px rgba(0,0,0,.45); color: var(--ink); display: none; }
+/* 눈에 띄게: 빨간 바탕 + 빛줄기가 3초마다 스쳐 간다 (테마와 상관없이 같은 색) */
+#serveHint { position: fixed; right: 76px; bottom: 16px; z-index: 65; width: 330px; padding: 14px 14px 12px; border-radius: 14px; background: linear-gradient(135deg, #b91c1c, #7f1d1d); border: 1px solid #f87171; box-shadow: 0 18px 50px rgba(0,0,0,.45), 0 0 22px rgba(239,68,68,.4); color: #fff; display: none; overflow: hidden; }
+#serveHint::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255,255,255,.28) 50%, transparent 65%); transform: translateX(-120%); animation: shSweep 3s ease-in-out infinite; pointer-events: none; }
+@keyframes shSweep { 0%, 55% { transform: translateX(-120%); } 85%, 100% { transform: translateX(120%); } }
 #serveHint.on { display: block; }
 #serveHint .h { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; font-weight: 650; line-height: 1.35; padding-right: 22px; }
-#serveHint .h svg { width: 17px; height: 17px; flex: none; color: #f59e0b; margin-top: 1px; }
-#serveHint .x { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 6px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; }
-#serveHint .x:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+#serveHint .h svg { width: 17px; height: 17px; flex: none; color: #fff; margin-top: 1px; }
+#serveHint .x { position: absolute; top: 8px; right: 8px; z-index: 1; width: 24px; height: 24px; border-radius: 6px; border: 0; background: none; color: rgba(255,255,255,.7); cursor: pointer; font-size: 15px; }
+#serveHint .x:hover { background: rgba(255,255,255,.15); color: #fff; }
 #serveHint .devs { margin: 8px 0 0 26px; display: flex; flex-wrap: wrap; gap: 5px; }
-#serveHint .devs span { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
-#serveHint p { margin: 10px 0 6px 26px; font-size: 12px; color: var(--muted); line-height: 1.45; }
-#serveHint pre { margin: 0 0 0 26px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 8%, transparent); font: 12px/1.6 ui-monospace, monospace; color: var(--ink); position: relative; white-space: pre; }
-#serveHint pre button { position: absolute; top: 6px; right: 6px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--popLine); background: var(--pop); color: var(--ink); font-size: 11px; cursor: pointer; }
-#serveHint .foot { margin: 8px 0 0 26px; font-size: 11px; color: var(--muted); line-height: 1.45; }
+#serveHint .devs span { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: rgba(0,0,0,.25); }
+#serveHint p { margin: 10px 0 6px 26px; font-size: 12px; color: rgba(255,255,255,.8); line-height: 1.45; }
+#serveHint pre { margin: 0 0 0 26px; padding: 8px 10px; border-radius: 8px; background: rgba(0,0,0,.35); font: 12px/1.6 ui-monospace, monospace; color: #fff; position: relative; white-space: pre; }
+#serveHint pre button { position: absolute; top: 6px; right: 6px; z-index: 1; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.12); color: #fff; font-size: 11px; cursor: pointer; }
+#serveHint pre button:hover { background: rgba(255,255,255,.22); }
+#serveHint .foot { margin: 8px 0 0 26px; font-size: 11px; color: rgba(255,255,255,.75); line-height: 1.45; }
+@media (prefers-reduced-motion: reduce) { #serveHint::after { animation: none; display: none; } }
+/* 카드가 떠 있는 동안 기기 버튼에도 빨간 점이 깜빡인다 */
+#pcBtn.need::after { content: ""; position: absolute; top: 5px; left: 7px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px var(--side); animation: needDot 1.4s ease-in-out infinite; }
+@keyframes needDot { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
 #ask { position: fixed; inset: 0; z-index: 65; background: var(--veil); display: none; align-items: center; justify-content: center; padding: 30px; }
 #ask.on { display: flex; }
 #ask .box { background: var(--pop); border: 1px solid var(--popLine); border-radius: 10px; padding: 18px 20px; width: min(520px, 100%); max-height: 100%; overflow: auto; }
@@ -254,7 +262,15 @@ function seg(n) {
 
 const q = new URLSearchParams(location.search);
 let slots = [], frames = new Map(), clientId = '', reviving = false, lastSkip = '';
-let pick = new Set((q.get('slots') || '').split(',').map(Number).filter(Boolean));   // 비어 있으면 전부
+// cdpm observe 1 2: 주소로 걸러 보지 않는다 (걸러 두면 나중에 켠 슬롯이 안 보인다).
+// 처음 한 번만, 그 밖의 켜져 있는 슬롯을 '옵저버 끔'으로 해 둔다 → 번호를 누르면 다시 보이고, 새로 켠 슬롯은 늘 보인다
+let onlyFirst = new Set((q.get('slots') || '').split(',').map(Number).filter(Boolean));
+if (q.has('slots')) { q.delete('slots'); history.replaceState(null, '', location.pathname + (q.size ? '?' + q : '')); }
+function showOnly(list) {
+  const want = new Set(list);
+  for (const s of slots) if (s.running) { const k = muteKey(s); want.has(numOf(s)) ? muted.delete(k) : muted.add(k); }
+  saveMuted();
+}
 const remember = (k, v) => { try { localStorage.setItem('cdpm-watch-' + k, v); } catch {} };
 const recall = (k) => { try { return localStorage.getItem('cdpm-watch-' + k); } catch { return null; } };
 const EVERY = [250, 500, 1000, 2000, 5000, 10000, 30000];
@@ -308,7 +324,7 @@ function renderServeHint(only) {
   const need = o && o.tailscale === 'on' ? o.pcs.filter((p) => p.online && !p.serve && CAN_SERVE.test(p.os || '') && (!only || p.name === only)) : [];
   const key = need.map((p) => p.name).sort().join(',');
   let closed = ''; try { closed = localStorage.getItem('cdpm-watch-serveHintClosed') || ''; } catch {}
-  if (!need.length || (!only && key === closed)) { el.classList.remove('on'); el.dataset.only = ''; return; }
+  if (!need.length || (!only && key === closed)) { el.classList.remove('on'); el.dataset.only = ''; $('pcBtn').classList.remove('need'); return; }
   const many = need.length > 1;
   el.innerHTML = '<button class="x" title="Dismiss">✕</button>'
     + '<div class="h"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.3"/><path d="M8 4.8v3.8"/><circle cx="8" cy="11.2" r=".8" fill="currentColor" stroke="none"/></svg>'
@@ -316,8 +332,8 @@ function renderServeHint(only) {
     + (many ? '<div class="devs">' + need.map((p) => '<span>' + esc(p.hostName) + '</span>').join('') + '</div>' : '')
     + '<p>Run on ' + (many ? 'each PC' : 'that PC') + ' to see its slots here:</p>'
     + '<pre>npm i -g cdpm-mcp\\ncdpm serve<button data-copy>Copy</button></pre>';
-  el.classList.add('on');
-  el.querySelector('.x').onclick = () => { if (!only) { try { localStorage.setItem('cdpm-watch-serveHintClosed', key); } catch {} } el.dataset.only = ''; el.classList.remove('on'); };
+  el.classList.add('on'); $('pcBtn').classList.add('need');
+  el.querySelector('.x').onclick = () => { $('pcBtn').classList.remove('need'); if (!only) { try { localStorage.setItem('cdpm-watch-serveHintClosed', key); } catch {} } el.dataset.only = ''; el.classList.remove('on'); };
   el.querySelector('[data-copy]').onclick = () => navigator.clipboard.writeText('npm i -g cdpm-mcp\\ncdpm serve').then(() => toast('Copied'), () => toast('Copy failed'));
 }
 function renderPc() {
@@ -350,8 +366,6 @@ function renderPc() {
 function selectPc(key) {
   if (key === pcSel) return;
   pcSel = key; pcState = key === 'local' ? 'ok' : 'connecting'; remember('pc', key);
-  // 슬롯 고르기(cdpm observe 1 2)는 그 기기의 번호라, 기기를 바꾸면 풀어서 그 기기 슬롯을 모두 보여 준다
-  if (pick.size) { pick = new Set(); history.replaceState(null, '', location.pathname); }
   slots = []; frames.clear(); known = null; big = null; render(); renderPc(); tell();
 }
 addEventListener('click', (e) => { const b = e.target.closest('#gate [data-pc]'); if (b) selectPc(b.dataset.pc); });
@@ -381,7 +395,7 @@ const saveMuted = () => remember('muted', [...muted].join(','));
 const muteKey = (s) => s.no + '@' + (s.run || '');
 const isMuted = (no) => { const s = slots.find((x) => x.no === no); return !!s && s.running && muted.has(muteKey(s)); };
 const skipList = () => slots.filter((s) => isMuted(s.no)).map((s) => s.no);
-const listed = () => slots.filter((s) => !pick.size || pick.has(s.no));
+const listed = () => slots;
 const shown = () => listed().filter((s) => !isMuted(s.no));
 const liveNow = (t) => t.last && Date.now() - Date.parse(t.last.at) < 12000;
 const ago = (iso) => { const s = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 1000)); return s < 5 ? 'now' : s < 60 ? s + 's' : s < 3600 ? Math.floor(s / 60) + 'm' : s < 86400 ? Math.floor(s / 3600) + 'h' : Math.floor(s / 86400) + 'd'; };
@@ -463,7 +477,7 @@ function ghead(s) {
 }
 // 칸 구성 (이게 같으면 칸을 다시 만들지 않는다)
 let drawnSig = '';
-const layoutSig = () => JSON.stringify([cols, big, [...muted], [...pick], slots.map((s) => [s.no, s.running, !!s.paused, !!s.headless, !!s.incognito, !!s.proxy, s.browser || '', s.tabs.map((t) => t.targetId), (s.bubbles || []).map((b) => b.key + (b.texts ? '+' : ''))])]);
+const layoutSig = () => JSON.stringify([cols, big, [...muted], slots.map((s) => [s.no, s.running, !!s.paused, !!s.headless, !!s.incognito, !!s.proxy, s.browser || '', s.tabs.map((t) => t.targetId), (s.bubbles || []).map((b) => b.key + (b.texts ? '+' : ''))])]);
 function patchCells() {
   for (const s of slots) for (const t of s.tabs) {
     const k = s.no + ':' + t.targetId, el = document.querySelector('.cell[data-k="' + k + '"]');
@@ -504,7 +518,7 @@ function measure() {
   if (Math.abs(w - tileW) < 40 && Math.abs(bw - viewW) < 40) return false;
   tileW = w; viewW = bw; return true;
 }
-const tell = () => { measure(); return clientId && api('/api/view', { id: clientId, pc: pcSel, slots: [...pick], skip: skipList(), focus: big, idle: document.hidden, w: tileW, bw: viewW, every }); };
+const tell = () => { measure(); return clientId && api('/api/view', { id: clientId, pc: pcSel, skip: skipList(), focus: big, idle: document.hidden, w: tileW, bw: viewW, every }); };
 let resizeTimer; addEventListener('resize', () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => { if (measure()) tell(); }, 300); });
 // 관제 화면이 다른 탭·창 뒤로 가려지면 화면 받기를 쉬게 한다 (안 보는 동안 Chrome에 일을 시키지 않는다)
 document.addEventListener('visibilitychange', () => tell());
@@ -512,7 +526,7 @@ document.addEventListener('visibilitychange', () => tell());
 // ── 서버에서 오는 것 ──
 let es;
 function connect() {
-  es = new EventSource('/events?token=' + TOKEN + '&slots=' + [...pick].join(','));
+  es = new EventSource('/events?token=' + TOKEN);
   es.addEventListener('hello', (e) => { clientId = JSON.parse(e.data).id; $('state').textContent = ''; tell(); });
   es.addEventListener('state', (e) => {
     slots = JSON.parse(e.data);
@@ -521,6 +535,7 @@ function connect() {
     let pruned = false;
     for (const k of [...muted]) if (!live.has(k) && slots.some((s) => s.no === Number(k.split('@')[0]))) { muted.delete(k); pruned = true; }
     if (pruned) saveMuted();
+    if (onlyFirst.size && slots.some((s) => s.running)) { showOnly([...onlyFirst]); onlyFirst = new Set(); }
     // 서버에 알린 '안 볼 슬롯'이 바뀌었으면 다시 알린다 (처음 열었을 때 꺼 둔 슬롯에 붙지 않게)
     const sk = skipList().join(',');
     if (sk !== lastSkip) { lastSkip = sk; tell(); }
@@ -538,7 +553,7 @@ function connect() {
     if (d.cols) { cols = d.cols; remember('cols', String(cols)); done.push('tiles per row'); }
     if (d.every) { every = d.every; remember('every', String(every)); done.push('interval'); }
     if (d.bg) { bgKind = d.bg; remember('bg', bgKind); done.push('background'); }
-    if (Array.isArray(d.slots)) { pick = new Set(d.slots); done.push('slots'); }
+    if (Array.isArray(d.slots) && d.slots.length) { showOnly(d.slots); done.push('slots'); }
     render(); renderPc(); tell();
     if (done.length) toast('Claude changed the ' + done.join(', '));
   });
