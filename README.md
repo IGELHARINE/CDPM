@@ -20,9 +20,7 @@ Five agents on headless slots 2–6, one per slot, driven through the MCP server
 
 ## Observer
 
-`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Each tile is a glass card in its slot color, and the front tab of each window glows. Below, five slots during a real run (headless; Chrome, Brave and Chromium; slot 4 incognito). From the rail on the right, pick how often tiles update (0.25 s to 30 s, or `cdpm observe --interval 5`; longer intervals keep Chrome and the observer quieter) and the background (none, dots, wide dots, grids, crosses, diagonal, blueprint, slot glow or grain; default wide dots).
-
-![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202c)
+`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Each tile is a glass card in its slot color, and the front tab of each window glows. The [demo](#demo) image above is the observer during a real run. From the rail on the right, pick how often tiles update (0.25 s to 30 s, or `cdpm observe --interval 5`; longer intervals keep Chrome and the observer quieter) and the background (none, dots, wide dots, grids, crosses, diagonal, blueprint, slot glow or grain; default wide dots).
 
 ## Remote slots (your other PCs, over Tailscale)
 
