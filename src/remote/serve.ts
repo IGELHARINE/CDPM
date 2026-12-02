@@ -14,7 +14,8 @@ import { isInitializeRequest } from '@modelcontextprotocol/sdk/types.js';
 import { isClaudeCode, setClientName } from '../client-info.js';
 import { CdpmError } from '../errors.js';
 import { registerTools, serverInstructions } from '../tools/register.js';
-import { VERSION } from '../version.js';
+import { installedVersion, isOutdated, VERSION } from '../version.js';
+import { startWatchServer } from '../watch/server.js';
 import { SERVE_HEADER, SERVE_PORT } from './peers.js';
 import { isTailscaleIPv4, tailscaleCli, tailscaleStatus, whois } from './tailscale.js';
 import { wrapServe, type ServePolicy } from './wrap.js';
@@ -68,7 +69,7 @@ const TEST_LOCAL = process.env.CDPM_TEST_SERVE_LOCAL === '1';
 
 export async function startServe(opts: ServeOptions): Promise<{ host: string; port: number; close: () => Promise<void> }> {
   const port = opts.port ?? SERVE_PORT;
-  const log = opts.log ?? ((l: string) => console.log(`[${new Date().toLocaleTimeString()}] ${l}`));
+  const log = opts.log ?? ((l: string) => console.log(`[${new Date().toLocaleString()}] ${l}`));
   let host: string;
   let selfUser = '';
   let selfName = 'test';
@@ -91,6 +92,12 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
     for (const [id, s] of sessions) if (Date.now() - s.lastAt > 30 * 60_000) void s.transport.close().catch(() => undefined), sessions.delete(id);
   }, 60_000);
   idle.unref();
+  // 켜 둔 사이 이 PC의 CDPM이 업데이트되면 한 번 알린다 (그동안은 옛 코드 그대로 안전하게 계속 돈다. 다시 켜면 새 버전)
+  let toldUpdate = false;
+  const upd = setInterval(() => {
+    if (!toldUpdate && isOutdated()) { toldUpdate = true; log(`CDPM was updated to ${installedVersion()} on this PC. This server still runs ${VERSION}: run cdpm serve again to restart on the new version.`); }
+  }, 30_000);
+  upd.unref();
 
   async function peerOf(ip: string): Promise<string | null> {
     if (TEST_LOCAL) return ip === '127.0.0.1' ? 'test-peer' : null;
@@ -105,7 +112,8 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
   // ── 옵저버: 이 PC 안에 옵저버를 하나 띄워 두고(127.0.0.1), 공유 슬롯의 상태·화면만 걸러 내보낸다 ──
   let watch: Promise<{ port: number; token: string; close: (exit?: boolean) => void }> | undefined;
   const shared = (n: unknown) => typeof n === 'number' && (!opts.policy.slots || opts.policy.slots.has(n));
-  const watchOf = () => (watch ??= import('../watch/server.js').then((m) => m.startWatchServer(0, { embedded: true })));
+  // 옵저버 부품은 처음부터 불러 둔다 (켜 둔 사이 CDPM이 업데이트돼도 옛 코드와 새 파일이 섞이지 않게)
+  const watchOf = () => (watch ??= startWatchServer(0, { embedded: true }));
 
   async function observe(req: http.IncomingMessage, res: http.ServerResponse, url: URL, peer: string) {
     const w = await watchOf();
@@ -186,7 +194,7 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
       const url = new URL(req.url ?? '/', `http://${host}`);
       if (url.pathname === '/cdpm/hello' && req.method === 'GET') {
         res.writeHead(200, { 'content-type': 'application/json' });
-        res.end(JSON.stringify({ cdpm: true, version: VERSION, features: ['mcp', 'observe'], name: selfName, os: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux' }));
+        res.end(JSON.stringify({ cdpm: true, version: VERSION, features: ['mcp', 'observe'], ...(isOutdated() ? { installed: installedVersion() } : {}), name: selfName, os: process.platform === 'win32' ? 'Windows' : process.platform === 'darwin' ? 'macOS' : 'Linux' }));
         return;
       }
       if (url.pathname.startsWith('/observe/')) return void (await observe(req, res, url, peer));
@@ -245,6 +253,7 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
     port,
     close: async () => {
       clearInterval(idle);
+      clearInterval(upd);
       if (watch) (await watch.catch(() => undefined))?.close(false);
       for (const s of sessions.values()) await s.transport.close().catch(() => undefined);
       sessions.clear();

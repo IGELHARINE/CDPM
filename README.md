@@ -30,8 +30,9 @@ Use the slots of your other PCs from here, from any network. Each PC needs [Tail
 
 - Claude: slots on another PC are written `name:N` (e.g. `desktop-ab12cd3:5`, the PC's Tailscale name). They work like local slots: launch, navigate, read, click, subagents, messages. `browser_status` lists the reachable PCs and their slots. `cdpm remote` shows which of your devices run `cdpm serve`; `cdpm remote name desktop-ab12cd3 office` gives one a short name (`office:5`).
 - Observer: the device button at the top of the right rail shows the Tailscale state (signed in, signed out, not installed, not running, waiting for approval, ...) with a button to fix it (sign in, open Tailscale, install), and lists this PC plus every device running `cdpm serve`. Pick one and the observer shows and manages that PC's slots. Claude can switch it too: `cdpm observe --device <name|this> --cols 3 --interval 2 --bg grid` changes the open observer in place.
-- Security: Chrome's debugging port never leaves its PC; only CDPM tool calls travel. `cdpm serve` listens only on the PC's Tailscale address (100.x), checks on every request with Tailscale that the caller is a device of the same account (tagged and shared devices are refused), and rejects requests from web pages (Origin / Sec-Fetch headers, a required custom header, Host check). `browser_eval` and `browser_upload` are off for remote use unless that PC allows them (`cdpm serve --allow eval,upload`); `--slots 3-7` shares only some slots. Every remote command is printed in the `cdpm serve` window.
-- Windows: run `cdpm serve` in your own logged-in terminal (windowed slots open on that desktop). On a PC without an existing Node.js firewall rule, Windows may ask once to allow it on the private (Tailscale) network.
+- Security: Chrome's debugging port never leaves its PC; only CDPM tool calls travel. `cdpm serve` listens only on the PC's Tailscale address (100.x), checks on every request with Tailscale that the caller is a device of the same account (tagged and shared devices are refused), and rejects requests from web pages (Origin / Sec-Fetch headers, a required custom header, Host check). `browser_eval` and `browser_upload` are off for remote use unless that PC allows them (`cdpm serve --allow eval,upload`); `--slots 3-7` shares only some slots. Every remote command is logged (`cdpm serve --log`).
+- `cdpm serve` runs in the background with no window and returns right away; `cdpm serve --status`, `--log` (what other PCs did), `--stop`. After updating CDPM, run `cdpm serve` again: it restarts on the new version and connected PCs reconnect by themselves. Remote calls missing on either side (different versions) are refused with a note instead of running without an option.
+- Windows: run `cdpm serve` while logged in (windowed slots open on that desktop). On a PC without an existing Node.js firewall rule, Windows may ask once to allow it on the private (Tailscale) network.
 
 ## Bot detection
 
@@ -253,7 +254,7 @@ cdpm resume <slot...> | --all      resume: wake the waiting agents
 cdpm purge <slot>                  delete a closed slot's profile
 cdpm status | statusline
 cdpm observe [slots...] [--cols N] observer (live tab view and management; --interval S, --bg KIND, --device NAME|this, --port N, --stop to close). With an observer open, changes it in place
-cdpm serve [--slots 3-7] [--allow eval,upload]  let your other PCs (same Tailscale account) use this PC's slots
+cdpm serve [--slots 3-7] [--allow eval,upload]  let your other PCs (same Tailscale account) use this PC's slots; runs in the background (--status, --log, --stop)
 cdpm remote                        list your devices and which run cdpm serve (cdpm remote name <device> <short>: short name)
 cdpm statusline-setup              turn on the slot display in Claude Code's status line (backs up settings)
 ```

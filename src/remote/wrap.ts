@@ -5,6 +5,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
+import { VERSION } from '../version.js';
 import { callRemote, findRemotes, parseRemoteSlot, relabel, resolvePc } from './peers.js';
 
 type Handler = (args: any, extra: any) => Promise<CallToolResult>;
@@ -57,7 +58,9 @@ async function remoteStatus(agent: string): Promise<string> {
   const pcs = await findRemotes();
   if (!pcs.length) return '';
   const parts = await Promise.all(pcs.map(async (pc) => {
-    const head = `=== Remote PC ${pc.hostName}${pc.alias !== pc.name ? ` ("${pc.alias}")` : ''} · ${pc.os} · CDPM ${pc.version} · use slot "${pc.alias}:N" ===`;
+    const differ = pc.version !== VERSION ? ` (this PC: ${VERSION}; features missing on either side are refused with a note)` : '';
+    const pending = pc.pending ? ` · CDPM ${pc.pending} is installed there but cdpm serve still runs ${pc.version}: restart cdpm serve there to load it` : '';
+    const head = `=== Remote PC ${pc.hostName}${pc.alias !== pc.name ? ` ("${pc.alias}")` : ''} · ${pc.os} · CDPM ${pc.version}${differ}${pending} · use slot "${pc.alias}:N" ===`;
     try {
       const r = relabel(await callRemote(pc, 'browser_status', { agent }), pc.alias);
       const text = r.content?.[0]?.type === 'text' ? r.content[0].text : '';
@@ -130,7 +133,15 @@ function filterStatus(text: string, slots: Set<number>): string {
 /** 원격 PC 쪽 MCP 서버(접속 하나마다): 공유 범위 밖은 거절하고, 받은 명령을 log로 알린다. registerTools 전에 부른다. */
 export function wrapServe(server: McpServer, policy: ServePolicy, peer: string, log: (line: string) => void) {
   const orig = server.registerTool.bind(server) as (name: string, config: any, cb: Handler) => unknown;
-  (server as any).registerTool = (name: string, config: any, cb: Handler) => orig(name, config, async (args: Record<string, unknown>, extra: unknown) => {
+  // 시험 전용: 옛 버전 CDPM을 흉내 낸다 ("browser_fingerprint,browser_navigate.read" = 그 도구가 없고, 그 옵션이 없음)
+  const old = (process.env.CDPM_TEST_SERVE_OLD ?? '').split(',').filter(Boolean);
+  (server as any).registerTool = (name: string, config: any, cb: Handler) => {
+    if (old.includes(name)) return undefined;
+    const gone = old.filter((x) => x.startsWith(`${name}.`)).map((x) => x.slice(name.length + 1));
+    if (gone.length && config.inputSchema) config = { ...config, inputSchema: Object.fromEntries(Object.entries(config.inputSchema).filter(([k]) => !gone.includes(k))) };
+    return serveTool(name, config, cb);
+  };
+  const serveTool = (name: string, config: any, cb: Handler) => orig(name, config, async (args: Record<string, unknown>, extra: unknown) => {
     const short = SERVE_DENY[name];
     if (short && !policy.allow.has(short)) {
       log(`${peer}: refused ${name} (off for remote use)`);

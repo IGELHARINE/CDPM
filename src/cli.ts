@@ -44,7 +44,8 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm status              슬롯 현황
   cdpm browser              설치된 브라우저 보기 (기본 Chrome. 다른 건 cdpm launch N --browser brave 처럼 슬롯별로)
   cdpm observe [슬롯...]    옵저버(관제 화면): 슬롯의 탭 화면을 한 페이지에서 실시간으로 보고 관리 (--cols N: 한 줄 칸 수, --interval 초: 화면 받는 간격 0.25·0.5·1·2·5·10·30, --stop: 끄기)
-  cdpm serve               이 PC 슬롯을 내 다른 PC(같은 Tailscale 계정)에서 쓰게 열기 (--slots 3-7: 일부만, --allow eval,upload: 막아 둔 기능 켜기)
+  cdpm serve               이 PC 슬롯을 내 다른 PC(같은 Tailscale 계정)에서 쓰게 창 없이 열기 (--slots 3-7: 일부만, --allow eval,upload: 막아 둔 기능 켜기,
+                           --stop: 끄기, --status: 상태, --log: 받은 명령 기록. 업데이트 뒤 다시 치면 새 버전으로 다시 켬)
   cdpm remote              원격 슬롯을 쓸 수 있는 내 다른 PC 보기 (cdpm remote name <기기> <별명>: 별명 붙이기)
   cdpm statusline          상태줄용 한 줄 출력
   cdpm statusline-setup    Claude Code 상태줄에 슬롯 표시 켜기 (원래 설정은 백업)
@@ -95,40 +96,9 @@ async function main(argv: string[]) {
       await (await import('./index.js')).startServer();
       return; // 서버는 계속 돈다
     case 'serve': {
-      const { startServe, parseSlotSet } = await import('./remote/serve.js');
-      const { SERVE_DENY } = await import('./remote/wrap.js');
-      const opt = (name: string) => {
-        const i = rest.indexOf(name);
-        if (i < 0) return undefined;
-        const v = rest[i + 1];
-        if (!v || v.startsWith('--')) throw new CdpmError(`${name} 뒤에 값을 적어 주세요.`);
-        return v;
-      };
-      const slotSpec = opt('--slots');
-      const allowSpec = opt('--allow');
-      const allow = new Set((allowSpec ?? '').split(',').map((x) => x.trim()).filter(Boolean));
-      const known = Object.values(SERVE_DENY);
-      for (const a of allow) if (!known.includes(a)) throw new CdpmError(`--allow 에 쓸 수 있는 것: ${known.join(', ')} (받은 값: ${a})`);
-      const port = opt('--port') ? Number(opt('--port')) : undefined;
-      const policy = { slots: slotSpec ? parseSlotSet(slotSpec) : null, allow };
-      const srv = await startServe({ policy, port });
-      (await import('./index.js')).startBackground();
-      const shared = policy.slots ? [...policy.slots].sort((a, b) => a - b).join(', ') : '모두';
-      const off = known.filter((k) => !allow.has(k));
-      console.log([
-        `CDPM ${VERSION} 원격 슬롯 열림: ${srv.host}:${srv.port} (Tailscale 안에서만)`,
-        `- 같은 Tailscale 계정으로 로그인한 내 다른 PC만 들어올 수 있어요. 그 PC의 Claude에서 이 PC 슬롯을 "이름:번호"(예: office:3)로 써요.`,
-        `- 공유 슬롯: ${shared}${policy.slots ? '' : '  (일부만: --slots 3-7,9)'}`,
-        off.length ? `- 원격에서 막아 둔 기능: ${off.join(', ')}  (켜기: --allow ${off.join(',')})` : '- 막아 둔 기능 없음',
-        `- 받은 명령은 아래에 찍혀요. 끄려면 이 창에서 Ctrl+C.`,
-      ].join('\n'));
-      const stop = async () => {
-        await srv.close().catch(() => undefined);
-        process.exit(0);
-      };
-      process.on('SIGINT', stop);
-      process.on('SIGTERM', stop);
-      return; // 계속 돈다
+      // 창 없이 뒤에서 띄운다 (--run이면 이 프로세스가 그 뒤에서 도는 서버다)
+      if ((await (await import('./remote/serve-cmd.js')).serveCommand(rest)) === 'running') return;
+      break;
     }
     case 'remote': {
       const peers = await import('./remote/peers.js');

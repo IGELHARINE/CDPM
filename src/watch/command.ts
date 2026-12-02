@@ -12,17 +12,21 @@ import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { CdpmError } from '../errors.js';
+import { VERSION } from '../version.js';
 import { isValidSlot } from '../slots.js';
 import { startWatchServer, WATCH_PORT, watchInfoFile } from './server.js';
 
-async function alive(port: number): Promise<boolean> {
+/** 떠 있는 관제 서버의 버전 (없으면 undefined) */
+async function aliveVersion(port: number): Promise<string | undefined> {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/ping`, { signal: AbortSignal.timeout(800) });
-    return r.ok && typeof ((await r.json()) as { cdpmWatch?: string }).cdpmWatch === 'string';
+    const v = r.ok ? ((await r.json()) as { cdpmWatch?: string }).cdpmWatch : undefined;
+    return typeof v === 'string' ? v : undefined;
   } catch {
-    return false;
+    return undefined;
   }
 }
+const alive = async (port: number) => (await aliveVersion(port)) !== undefined;
 
 function openInBrowser(url: string) {
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
@@ -53,6 +57,15 @@ export async function watchCommand(args: string[]): Promise<void> {
   // --cols 4, --port 14990 처럼 값을 받는 옵션의 값은 슬롯 번호로 보지 않는다
   const valued = new Set(['--cols', '--port', '--interval', '--device', '--bg']);
   const slots = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? '')).map(Number).filter(isValidSlot);
+  // CDPM을 업데이트한 뒤라 옛 버전 관제 서버가 떠 있으면 끄고 새 버전으로 다시 띄운다 (열린 관제 화면은 저절로 새로 고쳐진다)
+  const running = await aliveVersion(port);
+  if (running && running !== VERSION) {
+    try {
+      const info = JSON.parse(fs.readFileSync(watchInfoFile(), 'utf8')) as { pid: number; port?: number };
+      if (!info.port || info.port === port) process.kill(info.pid);
+    } catch { /* 이미 꺼짐 */ }
+    for (let i = 0; i < 30 && (await alive(port)); i++) await new Promise((r) => setTimeout(r, 100));
+  }
   if (!(await alive(port))) {
     spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), 'observe', '--serve', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     let up = false;
