@@ -12,15 +12,13 @@ It grew out of running several Claude agents against logged-in web apps at once,
 
 **What it is for.** Letting your Claude Code agents do the browser work you would otherwise do by hand, in your own Chrome with your own accounts. You can watch every slot live and pause any of them, and everything CDPM changes on your machine is listed in [What happens automatically](#what-happens-automatically).
 
-## Demo
+## Observer
 
-Five agents on headless slots 2–6, one per slot, driven through the MCP server: a weather map, three.js 3D demos, Wikipedia, a map and GitHub. Chrome, Brave and Chromium side by side, slot 4 incognito. The Observer shows every slot live on one page, with each agent's last action on its tile. Screenshot from a real run.
+`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Each tile is a glass card in its slot color, and the front tab of each window glows. From the rail on the right, pick how often tiles update (0.25 s to 30 s, or `cdpm observe --interval 5`; longer intervals keep Chrome and the observer quieter) and the background (none, dots, wide dots, grids, crosses, diagonal, blueprint, slot glow or grain; default wide dots).
 
 ![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202c)
 
-## Observer
-
-`cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Each tile is a glass card in its slot color, and the front tab of each window glows. The [demo](#demo) image above is the observer during a real run. From the rail on the right, pick how often tiles update (0.25 s to 30 s, or `cdpm observe --interval 5`; longer intervals keep Chrome and the observer quieter) and the background (none, dots, wide dots, grids, crosses, diagonal, blueprint, slot glow or grain; default wide dots).
+A real run: five agents on headless slots 2–6, one per slot, driven through the MCP server (weather maps, three.js 3D demos, Wikipedia, maps, GitHub). Chrome, Brave and Chromium side by side, slot 4 incognito.
 
 ## Remote slots (your other PCs, over Tailscale)
 
