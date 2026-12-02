@@ -8,6 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import qrcode from 'qrcode-generator';
 import { CdpConnection } from '../cdp/client.js';
 import { listPages, listPagesAndPrints, probe, type PageTarget, waitTabSettled } from '../cdp/targets.js';
 import { bubbleDetail, hostsOf, permissionBubbles, type BubbleDetail } from '../chrome/bubbles.js';
@@ -184,8 +185,14 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
         overview = await pcOverview();
         pcsAt = Date.now();
       }
-      const o = overview as { self?: { hostName?: string } };
-      const local = { name: 'local', hostName: o.self?.hostName || (await thisPcName()), os: process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux', slots: localCount() };
+      const o = overview as { self?: { hostName?: string; name?: string } };
+      // 폰에서 이 옵저버를 여는 주소 안내용: 이 PC의 Tailscale 이름과, cdpm serve가 켜져 있으면 그 포트
+      let phone: number | null = null;
+      try { const sv = JSON.parse(fs.readFileSync(path.join(cdpmHome(), 'serve.json'), 'utf8')) as { pid: number; observePort?: number | null }; if (pidAlive(sv.pid)) phone = sv.observePort ?? null; } catch { /* 꺼짐 */ }
+      // 폰 카메라로 바로 찍어 여는 QR (그 주소를 담는다)
+      let qr = '';
+      if (phone && o.self?.name) { const q = qrcode(0, 'M'); q.addData(`http://${o.self.name}:${phone}`); q.make(); qr = q.createSvgTag({ cellSize: 4, margin: 1, scalable: true }); }
+      const local = { name: 'local', node: o.self?.name || '', phone, qr, hostName: o.self?.hostName || (await thisPcName()), os: process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux', slots: localCount() };
       const json = JSON.stringify({ ...o, local });
       if (json !== pcsJson) { pcsJson = json; for (const c of clients) c.res.write(`event: pcs\ndata: ${json}\n\n`); }
     } catch { /* 다음에 */ } finally { pcsBusy = false; }

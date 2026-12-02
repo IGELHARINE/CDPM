@@ -15,7 +15,8 @@ import { isClaudeCode, setClientName } from '../client-info.js';
 import { CdpmError } from '../errors.js';
 import { registerTools, serverInstructions } from '../tools/register.js';
 import { installedVersion, isOutdated, VERSION } from '../version.js';
-import { startWatchServer } from '../watch/server.js';
+import { ensureWatchServer } from '../watch/command.js';
+import { startWatchServer, WATCH_PORT } from '../watch/server.js';
 import { SERVE_HEADER, SERVE_PORT } from './peers.js';
 import { isTailscaleIPv4, tailscaleCli, tailscaleStatus, whois } from './tailscale.js';
 import { wrapServe, type ServePolicy } from './wrap.js';
@@ -23,6 +24,10 @@ import { wrapServe, type ServePolicy } from './wrap.js';
 export interface ServeOptions {
   policy: ServePolicy;
   port?: number;
+  /** 폰 등 내 다른 기기의 브라우저에서 여는 옵저버 포트 (기본 14900, null이면 안 연다) */
+  observePort?: number | null;
+  /** 그 옵저버가 넘겨줄 이 PC의 관제 서버 포트 (기본 14900, 시험용) */
+  watchPort?: number;
   log?: (line: string) => void;
 }
 
@@ -67,12 +72,13 @@ function deny(res: http.ServerResponse, code: number, text: string) {
 /** 시험 전용: Tailscale 없이 127.0.0.1에서 (whois 확인 없이) 연다 */
 const TEST_LOCAL = process.env.CDPM_TEST_SERVE_LOCAL === '1';
 
-export async function startServe(opts: ServeOptions): Promise<{ host: string; port: number; close: () => Promise<void> }> {
+export async function startServe(opts: ServeOptions): Promise<{ host: string; port: number; observePort: number | null; name: string; close: () => Promise<void> }> {
   const port = opts.port ?? SERVE_PORT;
   const log = opts.log ?? ((l: string) => console.log(`[${new Date().toLocaleString()}] ${l}`));
   let host: string;
   let selfUser = '';
   let selfName = 'test';
+  let selfDns = '';
   if (TEST_LOCAL) {
     host = '127.0.0.1';
   } else {
@@ -84,6 +90,7 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
     host = ip;
     selfUser = st.self.userId;
     selfName = st.self.name;
+    selfDns = st.self.dns;
   }
 
   const sessions = new Map<string, Session>();
@@ -240,6 +247,63 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
       log(`${ip}: error ${(e as Error)?.message ?? e}`);
     }
   });
+  // ── 폰(또는 내 다른 기기)의 브라우저로 여는 옵저버 ──
+  // Tailscale 주소의 14900을 열고, 받은 것을 이 PC의 관제 서버(127.0.0.1:14900)로 그대로 넘긴다 → PC에서 보는 옵저버와 같은 화면.
+  // 지키는 것: 같은 계정 기기만(whois), 이 PC 이름으로 부른 것만(Host, DNS 리바인딩 방지), 다른 사이트에서 몰래 부른 요청은 거절(Origin·Sec-Fetch-Site).
+  // 화면을 받는 요청·조작 요청은 관제 서버가 페이지에 넣어 준 표(token)가 있어야 하는데, 다른 사이트는 그 페이지를 읽지 못해 표를 모른다.
+  async function startPhoneObserver(): Promise<{ server: http.Server; port: number } | null> {
+    const phonePort = opts.observePort === undefined ? (TEST_LOCAL ? null : WATCH_PORT) : opts.observePort;
+    if (!phonePort) return null;
+    const watchPort = opts.watchPort ?? WATCH_PORT;
+    const hosts = new Set([host, selfName, selfDns].filter(Boolean).map((h) => `${h.toLowerCase()}:${phonePort}`));
+    const ensure = () => ensureWatchServer(watchPort, installedVersion() ?? VERSION);
+    const pass = (req: http.IncomingMessage, res: http.ServerResponse, body: Buffer, retry: boolean) => {
+      const headers: http.OutgoingHttpHeaders = { host: `127.0.0.1:${watchPort}` };
+      for (const k of ['content-type', 'accept', 'x-cdpm-watch', 'cache-control', 'last-event-id'] as const) { const v = req.headers[k]; if (v) headers[k] = v as string; }
+      if (body.length) headers['content-length'] = body.length;
+      const up = http.request({ host: '127.0.0.1', port: watchPort, method: req.method, path: req.url, headers }, (r) => {
+        res.writeHead(r.statusCode ?? 502, r.headers);
+        r.pipe(res);
+      });
+      up.on('error', () => {
+        if (retry) return void ensure().then(() => pass(req, res, body, false), () => { if (!res.headersSent) deny(res, 502, 'observer not available'); });
+        if (!res.headersSent) deny(res, 502, 'observer not available');
+      });
+      req.on('close', () => { if (!res.writableEnded) up.destroy(); });
+      up.end(body);
+    };
+    const srv = http.createServer(async (req, res) => {
+      const ip = (req.socket.remoteAddress ?? '').replace(/^::ffff:/, '');
+      try {
+        if (!hosts.has(String(req.headers.host ?? '').toLowerCase())) return deny(res, 403, 'forbidden');
+        const origin = req.headers.origin;
+        if (origin && origin !== `http://${req.headers.host}`) return deny(res, 403, 'forbidden');
+        const site = req.headers['sec-fetch-site'];
+        if (site && site !== 'same-origin' && site !== 'none') return deny(res, 403, 'forbidden');
+        const peer = await peerOf(ip);
+        if (!peer) {
+          if (!told.has(ip)) { told.add(ip); log(`${ip}: refused (not a device on this Tailscale account)`); }
+          return deny(res, 403, 'forbidden');
+        }
+        const path = (req.url ?? '/').split('?')[0];
+        if (path === '/api/control') return deny(res, 403, 'forbidden');   // Claude가 쓰는 것 (다른 기기에서는 안 씀)
+        if (path === '/' && req.method === 'GET') { log(`${peer}: observer opened in a browser`); await ensure(); }
+        const chunks: Buffer[] = [];
+        if (req.method === 'POST') { for await (const c of req) { chunks.push(c as Buffer); if (chunks.reduce((a, b) => a + b.length, 0) > 200_000) return deny(res, 413, 'too large'); } }
+        pass(req, res, Buffer.concat(chunks), true);
+      } catch (e) {
+        if (!res.headersSent) deny(res, 400, 'bad request');
+        log(`${ip}: observer error ${(e as Error)?.message ?? e}`);
+      }
+    });
+    srv.requestTimeout = 0;
+    const ok = await new Promise<boolean>((resolve) => {
+      srv.once('error', (e: NodeJS.ErrnoException) => { log(`Could not open the observer for other devices on ${host}:${phonePort} (${e.code ?? e.message}). Slots still work.`); resolve(false); });
+      srv.listen(phonePort, host, () => resolve(true));
+    });
+    return ok ? { server: srv, port: phonePort } : null;
+  }
+
   // 오래 기다리는 호출(browser_wait 10분 등)이 끊기지 않게
   server.requestTimeout = 0;
   server.headersTimeout = 30_000;
@@ -248,10 +312,14 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
     server.once('error', (e: NodeJS.ErrnoException) => reject(e.code === 'EADDRINUSE' ? new CdpmError(`${host}:${port}를 이미 쓰고 있어요. cdpm serve가 이미 켜져 있는지 확인하세요.`) : e));
     server.listen(port, host, () => resolve());
   });
+  const phone = await startPhoneObserver();
   return {
     host,
     port,
+    observePort: phone ? phone.port : null,
+    name: TEST_LOCAL ? '' : selfName,
     close: async () => {
+      if (phone) await new Promise<void>((r) => phone.server.close(() => r()));
       clearInterval(idle);
       clearInterval(upd);
       if (watch) (await watch.catch(() => undefined))?.close(false);

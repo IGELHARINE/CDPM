@@ -11,6 +11,8 @@ export interface TsNode {
   online: boolean;
   userId: string;
   os: string;
+  /** 전체 DNS 이름 (예: desktop-ab12cd3.tail1234.ts.net). 없으면 빈 글자 */
+  dns: string;
 }
 
 export interface TsStatus {
@@ -77,6 +79,7 @@ function toNode(p: any): TsNode {
     online: !!p?.Online,
     userId: String(p?.UserID ?? ''),
     os: String(p?.OS ?? ''),
+    dns: String(p?.DNSName ?? '').replace(/\.$/, '').toLowerCase(),
   };
 }
 

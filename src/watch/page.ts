@@ -22,7 +22,8 @@ button { font: inherit; color: inherit; }
 .num svg { height: 44px; width: auto; display: block; }
 /* 평소에는 비어 있고, 연결이 끊겼을 때만 글이 나온다 */
 /* 연결이 끊겼을 때만 메시지 칸 맨 위에 한 줄 뜬다 */
-#state { position: fixed; top: 10px; left: 50%; transform: translateX(-50%); z-index: 60; color: #f59e0b; font-size: 12px; padding: 5px 12px; border: 1px solid rgba(245,158,11,.4); border-radius: 999px; background: var(--pop); }
+/* 화면 위에 겹쳐 띄우지 않고 맨 위 한 줄을 차지한다 (탭 제목을 가리지 않게) */
+#state { order: -1; flex: none; text-align: center; color: #f59e0b; font-size: 12px; font-weight: 600; padding: 5px 12px; background: color-mix(in srgb, #f59e0b 12%, var(--bg)); border-bottom: 1px solid rgba(245,158,11,.35); }
 #state:empty { display: none; }
 .opts { display: flex; gap: 4px; align-items: center; }
 .opts button { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 3px 9px; cursor: pointer; }
@@ -185,6 +186,12 @@ body.light .bg-cross { background-image: url("data:image/svg+xml;utf8,<svg xmlns
 #side .panel.pcp .tscard .act:hover { background: color-mix(in srgb, var(--s) 32%, transparent); }
 #side .panel.pcp .tscard .act:disabled { opacity: .6; }
 #side .panel.pcp .hint { font-size: 10.5px; color: var(--muted); margin: 10px 2px 0; line-height: 1.45; }
+/* 폰 안내: 왼쪽 QR, 오른쪽 짧은 글 (카드 안 여백은 사방 같게) */
+#side .panel.pcp .hint.phone { display: flex; gap: 11px; align-items: center; margin-top: 10px; padding: 10px; border-radius: 10px; background: color-mix(in srgb, var(--ink) 6%, transparent); color: var(--txt); }
+#side .panel.pcp .hint.phone .qr { flex: none; width: 84px; padding: 2px; border-radius: 6px; background: #fff; }
+#side .panel.pcp .hint.phone .qr svg { width: 100%; height: auto; display: block; }
+#side .panel.pcp .hint.phone b { display: block; font-size: 12px; color: var(--ink); margin-bottom: 3px; }
+#side .panel.pcp .hint.phone code { display: inline-block; margin-top: 5px; white-space: nowrap; }
 #side .panel.pcp code { font-family: ui-monospace, monospace; font-size: 10px; padding: 0 4px; border-radius: 4px; white-space: nowrap; line-height: 1; background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
 #side .panel button.on { background: color-mix(in srgb, var(--ink) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ink) 28%, transparent); font-weight: 600; }
 #empty { padding: 60px 16px; text-align: center; color: var(--muted); }
@@ -202,7 +209,7 @@ body.light .bg-cross { background-image: url("data:image/svg+xml;utf8,<svg xmlns
 #menu .more { margin-left: auto; color: var(--muted); }
 #menu hr { border: 0; border-top: 1px solid var(--sep); margin: 4px 0; }
 #menu .danger { color: #ff8a80; }
-#toast { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 70; background: var(--toastBg); color: var(--toastInk); padding: 7px 16px; border-radius: 999px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(0,0,0,.4); opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 80vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#toast { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 90; background: var(--toastBg); color: var(--toastInk); padding: 7px 16px; border-radius: 999px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(0,0,0,.4); opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 80vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toast.on { opacity: 1; }
 /* 눈에 띄게: 빨간 바탕 + 빛줄기가 3초마다 스쳐 간다 (테마와 상관없이 같은 색) */
 #serveHint { position: fixed; right: 76px; bottom: 16px; z-index: 65; width: 330px; padding: 14px 14px 12px; border-radius: 14px; background: linear-gradient(135deg, #b91c1c, #7f1d1d); border: 1px solid #f87171; box-shadow: 0 18px 50px rgba(0,0,0,.45), 0 0 22px rgba(239,68,68,.4); color: #fff; display: none; overflow: hidden; }
@@ -221,10 +228,38 @@ body.light .bg-cross { background-image: url("data:image/svg+xml;utf8,<svg xmlns
 #serveHint pre button:hover { background: rgba(255,255,255,.22); }
 #serveHint .foot { margin: 8px 0 0 26px; font-size: 11px; color: rgba(255,255,255,.75); line-height: 1.45; }
 @media (prefers-reduced-motion: reduce) { #serveHint::after { animation: none; display: none; } }
-/* 카드가 떠 있는 동안 기기 버튼에도 빨간 점이 깜빡인다 */
-#pcBtn.need::after { content: ""; position: absolute; top: 5px; left: 7px; width: 8px; height: 8px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 0 2px var(--side); animation: needDot 1.4s ease-in-out infinite; }
-@keyframes needDot { 0%, 100% { opacity: 1; } 50% { opacity: .3; } }
-#ask { position: fixed; inset: 0; z-index: 65; background: var(--veil); display: none; align-items: center; justify-content: center; padding: 30px; }
+/* 폰처럼 좁은 화면: 오른쪽 사이드바만 아래로 내린다 (나머지는 그대로). 판은 아래 줄 위로 열린다 */
+/* 폰에서 칸을 누르면: 그 탭을 화면 가득 따로 띄운다 (두 손가락으로 확대 가능) */
+#full { position: fixed; inset: 0; z-index: 75; display: none; flex-direction: column; background: var(--bg); }
+#full.on { display: flex; }
+#full .fh { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--line); background: var(--side); }
+#full .fh .num svg { height: 26px; }
+#full .fh b { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#full .fh small { color: var(--muted); font: 500 12px ui-monospace, Menlo, monospace; }
+#full .fb { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; touch-action: pinch-zoom pan-x pan-y; }
+#full .fb img { width: 100%; height: auto; display: block; }
+#full .ff { display: flex; flex-direction: column; gap: 8px; padding: 8px 8px calc(8px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--side); }
+#full .ff .bt { display: flex; gap: 6px; }
+#full .ff .mv { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+#full .ff .mv .chips { display: flex; gap: 6px; overflow-x: auto; }
+#full .ff .mv .chip { flex: none; min-width: 40px; padding: 7px 10px; border-radius: 9px; font-weight: 700; color: var(--ink); background: color-mix(in srgb, var(--c) 22%, transparent); border: 1.5px solid color-mix(in srgb, var(--c) 60%, transparent); }
+#full button { font: 600 13px -apple-system, "Segoe UI", sans-serif; color: var(--ink); background: var(--btn); border: 1px solid var(--btnLine); border-radius: 10px; padding: 10px 14px; cursor: pointer; }
+#full .ff .bt button { flex: 1; padding: 10px 4px; } #full .ff button.danger { color: #f87171; }
+#full .fh button { padding: 6px 11px; font-size: 16px; line-height: 1; }
+@media (max-width: 640px) {
+  html, body { height: 100dvh; }
+  #body { flex-direction: column; }
+  #view { padding: 12px 10px 24px; }
+  #side { z-index: 70; width: auto; flex-direction: row; justify-content: space-around; gap: 4px; padding: 6px 6px calc(6px + env(safe-area-inset-bottom)); border-left: 0; border-top: 1px solid var(--line); }
+  #side .pick { width: 52px; }
+  #side .panel { position: fixed; left: 8px; right: 8px; top: auto !important; bottom: calc(72px + env(safe-area-inset-bottom)); max-height: 70vh; overflow: auto; }
+  #side .panel.pcp { width: auto; }
+  #side .panel .g { justify-content: center; }
+  #gate { inset: 0 0 64px 0; }
+  #dock { right: 0; }
+  #serveHint { left: 8px; right: 8px; width: auto; bottom: calc(76px + env(safe-area-inset-bottom)); }
+}
+#ask { position: fixed; inset: 0; z-index: 90; background: var(--veil); display: none; align-items: center; justify-content: center; padding: 30px; }
 #ask.on { display: flex; }
 #ask .box { background: var(--pop); border: 1px solid var(--popLine); border-radius: 10px; padding: 18px 20px; width: min(520px, 100%); max-height: 100%; overflow: auto; }
 #ask h3 { margin: 0 0 10px; font-size: 15px; }
@@ -287,7 +322,9 @@ function applyBg(L) {
   document.querySelectorAll('[data-bg]').forEach((b) => b.classList.toggle('on', b.dataset.bg === bgKind));
 }
 // 보는 PC: 'local'(이 PC) 또는 Tailscale로 연결된 다른 PC의 기기 이름 (사이드바에서 고른다)
-let pcSel = [q.get('pc'), recall('pc')].find((x) => x && /^[a-z0-9-]{1,63}$/.test(x)) || 'local', pcs = null;
+// 폰 등 다른 기기에서 'PC이름:14900'으로 연 옵저버: 늘 입력한 그 PC를 먼저 보여 준다 (지난번에 고른 기기를 되살리지 않는다)
+const REMOTE_VIEW = !/^(127\\.0\\.0\\.1|localhost)$/.test(location.hostname);
+let pcSel = [q.get('pc'), REMOTE_VIEW ? '' : recall('pc')].find((x) => x && /^[a-z0-9-]{1,63}$/.test(x)) || 'local', pcs = null;
 const PC_ICON = '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><rect x="2" y="2.5" width="12" height="8.5" rx="1.2"/><path d="M6 14h4M8 11v3" stroke-linecap="round"/></svg>';
 // Tailscale 상태마다: 보여 줄 말, 단추 (data-ts: login=로그인, open=Tailscale 앱 열기)
 const TS_ICON = {
@@ -324,7 +361,7 @@ function renderServeHint(only) {
   const need = o && o.tailscale === 'on' ? o.pcs.filter((p) => p.online && !p.serve && CAN_SERVE.test(p.os || '') && (!only || p.name === only)) : [];
   const key = need.map((p) => p.name).sort().join(',');
   let closed = ''; try { closed = localStorage.getItem('cdpm-watch-serveHintClosed') || ''; } catch {}
-  if (!need.length || (!only && key === closed)) { el.classList.remove('on'); el.dataset.only = ''; $('pcBtn').classList.remove('need'); return; }
+  if (!need.length || (!only && key === closed)) { el.classList.remove('on'); el.dataset.only = ''; return; }
   const many = need.length > 1;
   el.innerHTML = '<button class="x" title="Dismiss">✕</button>'
     + '<div class="h"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.3"/><path d="M8 4.8v3.8"/><circle cx="8" cy="11.2" r=".8" fill="currentColor" stroke="none"/></svg>'
@@ -332,8 +369,8 @@ function renderServeHint(only) {
     + (many ? '<div class="devs">' + need.map((p) => '<span>' + esc(p.hostName) + '</span>').join('') + '</div>' : '')
     + '<p>Run on ' + (many ? 'each PC' : 'that PC') + ' to see its slots here:</p>'
     + '<pre>npm i -g cdpm-mcp\\ncdpm serve<button data-copy>Copy</button></pre>';
-  el.classList.add('on'); $('pcBtn').classList.add('need');
-  el.querySelector('.x').onclick = () => { $('pcBtn').classList.remove('need'); if (!only) { try { localStorage.setItem('cdpm-watch-serveHintClosed', key); } catch {} } el.dataset.only = ''; el.classList.remove('on'); };
+  el.classList.add('on');
+  el.querySelector('.x').onclick = () => { if (!only) { try { localStorage.setItem('cdpm-watch-serveHintClosed', key); } catch {} } el.dataset.only = ''; el.classList.remove('on'); };
   el.querySelector('[data-copy]').onclick = () => navigator.clipboard.writeText('npm i -g cdpm-mcp\\ncdpm serve').then(() => toast('Copied'), () => toast('Copy failed'));
 }
 function renderPc() {
@@ -360,6 +397,12 @@ function renderPc() {
   if (pcSel !== 'local' && !cur) html += row(pcSel, pcSel, 'not available', false);
   html += '</div>';
   html += '<div class="hint">' + (ts ? (o.pcs.some((p) => p.serve) ? 'Dimmed: <code>cdpm serve</code> off, or offline.' : 'No other device is running <code>cdpm serve</code>. Run it on a device signed in to ' + (o.login ? esc(o.login) : 'the same Tailscale account') + ' to manage its slots here.') : 'Other devices appear here once Tailscale is signed in on this PC and on them, with <code>cdpm serve</code> running there.') + '</div>';
+  // 폰에서도 볼 수 있다는 안내 (폰에서 연 옵저버에는 안 넣는다)
+  if (ts && !REMOTE_VIEW && o.local && o.local.node) {
+    const url = esc(o.local.node) + ':' + (o.local.phone || 14900);   // 폰 주소창에 이대로 쳐도 열린다 (http:// 생략)
+    html += '<div class="hint phone">' + (o.local.phone && o.local.qr ? '<i class="qr">' + o.local.qr + '</i>' : '') + '<span><b>Watch on your phone</b>'
+      + (o.local.phone ? 'Tailscale on, same account.' : 'Run <code>cdpm serve</code> here, Tailscale on the phone.') + '<br><code>' + url + '</code></span></div>';
+  }
   $('pcList').innerHTML = html;
   renderGate();
 }
@@ -386,7 +429,7 @@ function renderGate() {
   g.classList.add('on');
   const em = $('empty'); if (em) em.textContent = '';
 }
-let cols = Number(q.get('cols')) || Number(recall('cols')) || 4, drag = null, fresh = new Set(), known = null, big = null;
+let cols = Number(q.get('cols')) || Number(recall('cols')) || (innerWidth <= 640 ? 1 : 4), drag = null, fresh = new Set(), known = null, big = null;
 // 접어 둔 슬롯 (숫자만 남고 칸은 숨는다. 접어 둔 동안은 그 슬롯의 화면을 받지 않는다)
 // 관제를 끈 슬롯 (이 브라우저에 기억)
 // 옵저버를 끈 슬롯. "번호@켠 시각"으로 기억해서, 슬롯을 끄고 다시 켜면 기본값(옵저버 켜짐)으로 돌아간다
@@ -412,7 +455,7 @@ function toast(m) { const t = $('toast'); t.textContent = m; t.classList.add('on
 // 탭은 탭 번호 순. 다만 크게 본 탭은 그 슬롯 묶음 안에서 맨 위로 올린다 (칸을 꽉 차게 보려고 눌렀으니 위에서 바로 보이게).
 const order = (s) => {
   const items = s.tabs.map((t, i) => ({ t, i }));
-  const bi = big ? items.findIndex((x) => s.no + ':' + x.t.targetId === big) : -1;
+  const bi = big && !narrow() ? items.findIndex((x) => s.no + ':' + x.t.targetId === big) : -1;
   if (bi > 0) items.unshift(items.splice(bi, 1)[0]);
   return items;
 };
@@ -530,6 +573,8 @@ function connect() {
   es.addEventListener('hello', (e) => { clientId = JSON.parse(e.data).id; $('state').textContent = ''; tell(); });
   es.addEventListener('state', (e) => {
     slots = JSON.parse(e.data);
+    // 폰에서 크게 띄운 탭: 닫혔으면 닫고, 제목이 바뀌었으면 고친다
+    if ($('full').classList.contains('on')) { const fk = $('full').dataset.k, fno = Number(fk.split(':')[0]), ft = (slots.find((x) => x.no === fno) || { tabs: [] }).tabs.find((x) => fno + ':' + x.targetId === fk); if (!ft) closeFull(); else { const tb = $('full').querySelector('.fh b'); if (tb) tb.textContent = ft.title || ft.url || 'New tab'; } }
     // 꺼졌거나 다시 켜진 슬롯의 '옵저버 끔'은 버린다 (다시 켜면 기본값: 보임)
     const live = new Set(slots.filter((s) => s.running).map(muteKey));
     let pruned = false;
@@ -557,11 +602,15 @@ function connect() {
     render(); renderPc(); tell();
     if (done.length) toast('Claude changed the ' + done.join(', '));
   });
-  es.addEventListener('pcs', (e) => { pcs = JSON.parse(e.data); renderPc(); });
+  es.addEventListener('pcs', (e) => {
+    pcs = JSON.parse(e.data);
+    renderPc();
+  });
   es.addEventListener('pcstate', (e) => { const d = JSON.parse(e.data); if (d.pc === pcSel) { pcState = d.state; renderGate(); } });
   es.addEventListener('frame', (e) => {
     const f = JSON.parse(e.data), k = f.slot + ':' + f.id;
     frames.set(k, f.data);
+    if ($('full').dataset.k === k && $('full').classList.contains('on')) { const fi = $('full').querySelector('.fb img'); if (fi) fi.src = 'data:image/jpeg;base64,' + f.data; else openFull(k); }
     const el = document.querySelector('.cell[data-k="' + k + '"] .shot');
     // 첫 화면이면 '…' 글자만 지우고 그림을 안내(.notice) 앞에 넣는다 (안내는 남긴다)
     if (el) { let img = el.querySelector('img'); if (!img) { for (const n of [...el.childNodes]) if (n.nodeType === 3) n.remove(); img = el.insertBefore(document.createElement('img'), el.firstChild); } img.src = 'data:image/jpeg;base64,' + f.data; }
@@ -631,7 +680,44 @@ function toggleObserve(no) {
 }
 
 // ── 크게 보기: 칸을 누르면 그 자리에서 한 줄을 다 차지하고, 그 탭만 빠르고 크게 받는다 ──
-function zoom(k) { big = big === k ? null : k; tell(); render(); if (big) document.querySelector('.cell.big')?.scrollIntoView({ block: 'nearest' }); }
+const narrow = () => matchMedia('(max-width: 640px)').matches;
+// 폰: 칸 순서는 그대로 두고 그 탭만 화면 가득 띄운다. 뒤로 가기(안드로이드)로도 닫힌다
+function openFull(k) {
+  const no = Number(k.split(':')[0]), id = k.slice(k.indexOf(':') + 1), s = slots.find((x) => x.no === no), t = s && s.tabs.find((x) => x.targetId === id);
+  if (!t) return closeFull();
+  const el = $('full');
+  if (!el.classList.contains('on')) { el.classList.add('on'); try { history.pushState({ full: 1 }, ''); } catch {} }
+  el.dataset.k = k;
+  el.innerHTML = '<div class="fh"><span class="num" style="--c:' + s.color + '">' + seg(numOf(s)) + '</span><b>' + esc(t.title || t.url || 'New tab') + '</b><small>' + esc((t.id || '').replace(/[[\]]/g, '')) + '</small><button data-f="x" title="Close">✕</button></div>'
+    + '<div class="fb">' + (frames.has(k) ? '<img src="data:image/jpeg;base64,' + frames.get(k) + '">' : '<span class="empty">…</span>') + '</div>'
+    + fullActs(s, t, no);
+}
+// 크게 본 탭의 조작: PC에서 칸 오른쪽 클릭 메뉴와 같은 것 (앞으로·새로고침·주소 복사·다른 슬롯으로 옮기기·닫기)
+function fullActs(s, t, no) {
+  const others = slots.filter((x) => x.no !== no && x.running);
+  return '<div class="ff">'
+    + (others.length ? '<div class="mv"><span>Move to</span><div class="chips">' + chips('move', 'Move to', others) + '</div></div>' : '')
+    + '<div class="bt">' + (s.headless ? '' : '<button data-f="front">Front</button>') + '<button data-f="reload">Reload</button><button data-f="copy">Copy URL</button><button data-f="close" class="danger">Close tab</button></div></div>';
+}
+function closeFull(fromBack) {
+  const el = $('full'); if (!el.classList.contains('on')) return;
+  el.classList.remove('on'); el.innerHTML = ''; big = null; tell();
+  if (!fromBack) { try { if (history.state && history.state.full) history.back(); } catch {} }
+}
+addEventListener('popstate', () => closeFull(true));
+$('full').addEventListener('click', (e) => {
+  const k = $('full').dataset.k, no = Number(k.split(':')[0]), id = k.slice(k.indexOf(':') + 1);
+  const mv = e.target.closest('[data-a="move"]'); if (mv) return void move(k, Number(mv.dataset.s));
+  const b = e.target.closest('[data-f]');
+  // 크게 띄운 화면을 다시 누르면 줄어든다 (원래 목록으로)
+  if (!b) { if (e.target.closest('.fb')) closeFull(); return; }
+  if (b.dataset.f === 'x') return closeFull();
+  if (b.dataset.f === 'copy') { const t = (slots.find((x) => x.no === no) || { tabs: [] }).tabs.find((x) => x.targetId === id); return void navigator.clipboard.writeText(t ? t.url : '').then(() => toast('URL copied'), () => toast('Copy failed')); }
+  api('/api/tab', { slot: Number(k.split(':')[0]), targetId: k.slice(k.indexOf(':') + 1), action: b.dataset.f }).then((r) => { if (!r.ok) toast(r.message || 'Failed'); else if (b.dataset.f === 'close') closeFull(); });
+});
+function zoom(k) {
+  if (narrow()) { big = k; tell(); return openFull(k); }
+  big = big === k ? null : k; tell(); render(); if (big) document.querySelector('.cell.big')?.scrollIntoView({ block: 'nearest' }); }
 $('view').addEventListener('click', (e) => {
   const x = e.target.closest('.cell .x'); if (x) { e.stopPropagation(); const c = x.closest('.cell'), k = c.dataset.k; c.classList.add('busy'); return void api('/api/tab', { slot: Number(k.split(':')[0]), targetId: k.slice(k.indexOf(':') + 1), action: 'close' }).then((r) => { if (!r.ok) { c.classList.remove('busy'); toast(r.message || 'Failed'); } }, () => c.classList.remove('busy')); } const num = e.target.closest('.ghead .num'); if (num) return toggleObserve(Number(num.closest('.ghead').dataset.s)); const t = e.target.closest('.cell'); if (t?.dataset.k) zoom(t.dataset.k); });
 
@@ -776,7 +862,7 @@ function slotMenu(no, e) {
   });
 }
 addEventListener('click', (e) => { if (!e.target.closest('#menu')) $('menu').classList.remove('on'); });
-addEventListener('keydown', (e) => { if (e.key === 'Escape') { closePanels(); $('menu').classList.remove('on'); if (big) zoom(big); } });
+addEventListener('keydown', (e) => { if (e.key === 'Escape') { closeFull(); closePanels(); $('menu').classList.remove('on'); if (big) zoom(big); } });
 connect();
 `;
 
@@ -788,7 +874,7 @@ export function watchPage(token: string): string {
 <div id="body"><div id="view"></div>
   <div id="side"><button id="theme" class="pick" title="Light / dark"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg><b id="themeVal"></b></button><div style="position:relative"><button id="pcBtn" class="pick" data-pick="pc" title="Device" style="position:relative"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.8" y="2.3" width="12.4" height="8.7" rx="1.3"/><path d="M5.8 14h4.4M8 11v3" stroke-linecap="round"/></svg><i id="tsDot" class="tsdot"></i><b id="pcVal" class="pcv">…</b></button><div class="panel pcp" data-panel="pc" style="top:0"><div id="pcList"><div class="t">Devices</div><div class="hint">Loading…</div></div></div></div><div style="position:relative"><button class="pick" data-pick="c" title="Tiles per row"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.2"/></svg><b id="colsVal"></b></button><div class="panel" data-panel="c" style="top:0"><div class="t">Tiles per row</div><div class="g" style="grid-template-columns:repeat(5,auto)"><button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button><button data-c="5">5</button><button data-c="6">6</button><button data-c="7">7</button><button data-c="8">8</button><button data-c="9">9</button><button data-c="10">10</button></div></div></div><div style="position:relative"><button class="pick" data-pick="e" title="Update every"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.4 1.6"/></svg><b id="everyVal"></b></button><div class="panel" data-panel="e" style="top:0"><div class="t">Update every</div><div class="g" style="grid-template-columns:repeat(4,auto)"><button data-e="250">.25s</button><button data-e="500">.5s</button><button data-e="1000">1s</button><button data-e="2000">2s</button><button data-e="5000">5s</button><button data-e="10000">10s</button><button data-e="30000">30s</button></div></div></div><div style="position:relative"><button class="pick" data-pick="bg" title="Background"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.4"/><g fill="currentColor" stroke="none"><circle cx="5.3" cy="5.3" r=".9"/><circle cx="8" cy="5.3" r=".9"/><circle cx="10.7" cy="5.3" r=".9"/><circle cx="5.3" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="10.7" cy="8" r=".9"/><circle cx="5.3" cy="10.7" r=".9"/><circle cx="8" cy="10.7" r=".9"/><circle cx="10.7" cy="10.7" r=".9"/></g></svg><b id="bgVal" class="sm"></b></button><div class="panel bgp" data-panel="bg" style="top:0"><div class="t">Background</div><div class="g"><button data-bg="none"><i class="bg-none"></i><span>None</span></button><button data-bg="dots"><i class="bg-dots"></i><span>Dots</span></button><button data-bg="wide"><i class="bg-wide"></i><span>Wide dots</span></button><button data-bg="grid"><i class="bg-grid"></i><span>Grid</span></button><button data-bg="fine"><i class="bg-fine"></i><span>Fine grid</span></button><button data-bg="cross"><i class="bg-cross"></i><span>Crosses</span></button><button data-bg="diag"><i class="bg-diag"></i><span>Diagonal</span></button><button data-bg="blue"><i class="bg-blue"></i><span>Blueprint</span></button><button data-bg="glow"><i class="bg-glow"></i><span>Slot glow</span></button><button data-bg="grain"><i class="bg-grain"></i><span>Grain</span></button></div></div></div></div></div>
 <div id="state"></div><div id="gate"></div>
-<div id="menu"></div><div id="dock"></div><div id="toast"></div><div id="serveHint"></div>
+<div id="full"></div><div id="menu"></div><div id="dock"></div><div id="toast"></div><div id="serveHint"></div>
 <div id="ask"><div class="box"></div></div>
 <script>${js}</script>
 </body></html>`;

@@ -3,6 +3,7 @@
 //   cdpm serve --stop          끄기
 //   cdpm serve --status        켜져 있는지, 몇 버전인지
 //   cdpm serve --log           받은 명령 기록 (최근 40줄)
+//   cdpm serve --observe-port N  폰 등 다른 기기 브라우저로 여는 옵저버 포트 (기본 14900, off면 안 연다)
 // 창(콘솔)으로 띄우는 방식은 두지 않는다: 늘 창 없이 뒤에서 돈다. (--run은 뒤에서 띄울 때 안에서만 쓰는 모양)
 // 기록은 CDPM 저장소의 serve.log에 남긴다 (2MB가 넘으면 serve.log.old로 넘기고 새로 쓴다).
 import { spawn } from 'node:child_process';
@@ -16,7 +17,7 @@ import { installedVersion, VERSION } from '../version.js';
 import { parseSlotSet, startServe } from './serve.js';
 import { SERVE_DENY } from './wrap.js';
 
-interface ServeInfo { pid: number; version: string; host: string; port: number; slots: number[] | null; allow: string[]; startedAt: string }
+interface ServeInfo { pid: number; version: string; host: string; port: number; slots: number[] | null; allow: string[]; startedAt: string; observePort?: number | null; /** cdpm serve에 준 --observe-port 값 그대로 (설정이 바뀌었는지 볼 때) */ observeSpec?: string | null; /** 이 PC의 Tailscale 이름 (폰 주소 안내용) */ name?: string }
 
 const infoFile = () => path.join(cdpmHome(), 'serve.json');
 const logFile = () => path.join(cdpmHome(), 'serve.log');
@@ -44,6 +45,7 @@ function describe(info: ServeInfo): string {
     `- 같은 Tailscale 계정으로 로그인한 내 다른 PC에서만 이 PC 슬롯을 써요.`,
     `- 공유 슬롯: ${shared === 'all' ? '모두  (일부만: cdpm serve --slots 3-7,9)' : shared}`,
     off.length ? `- 원격에서 막아 둔 기능: ${off.join(', ')}  (켜기: cdpm serve --allow ${off.join(',')})` : '- 막아 둔 기능 없음',
+    info.observePort ? `- 폰·다른 기기 브라우저로 옵저버 보기: http://${info.name || info.host}:${info.observePort}  (그 기기도 같은 Tailscale 계정으로 로그인)` : '- 다른 기기 브라우저로 옵저버 보기: 꺼짐',
     `- 받은 명령 기록: cdpm serve --log   끄기: cdpm serve --stop`,
   ].join('\n');
 }
@@ -89,13 +91,16 @@ export async function serveCommand(rest: string[]): Promise<'running' | 'done'> 
   for (const a of allow) if (!known.includes(a)) throw new CdpmError(`--allow 에 쓸 수 있는 것: ${known.join(', ')} (받은 값: ${a})`);
   const slots = slotSpec ? [...parseSlotSet(slotSpec)].sort((a, b) => a - b) : null;
   const port = opt('--port') ? Number(opt('--port')) : undefined;
+  const obsSpec = opt('--observe-port');
+  const observePort = obsSpec === undefined ? undefined : obsSpec === 'off' ? null : Number(obsSpec);
+  if (typeof observePort === 'number' && !(Number.isInteger(observePort) && observePort > 0 && observePort < 65536)) throw new CdpmError(`--observe-port 에는 포트 번호나 off를 적어 주세요 (받은 값: ${obsSpec})`);
 
   if (rest.includes('--run')) {
     // 서버 본체: 뒤에서 띄울 때는 이 모양으로 불린다 (출력은 serve.log로 간다)
     if (running && running.pid !== process.pid) throw new CdpmError(`원격 슬롯 서버가 이미 켜져 있어요 (pid ${running.pid}). 끄기: cdpm serve --stop`);
-    const srv = await startServe({ policy: { slots: slots ? new Set(slots) : null, allow: new Set(allow) }, port });
+    const srv = await startServe({ policy: { slots: slots ? new Set(slots) : null, allow: new Set(allow) }, port, observePort });
     (await import('../index.js')).startBackground();
-    const info: ServeInfo = { pid: process.pid, version: VERSION, host: srv.host, port: srv.port, slots, allow, startedAt: new Date().toISOString() };
+    const info: ServeInfo = { pid: process.pid, version: VERSION, host: srv.host, port: srv.port, slots, allow, startedAt: new Date().toISOString(), observePort: srv.observePort, observeSpec: obsSpec ?? null, name: srv.name };
     fs.mkdirSync(cdpmHome(), { recursive: true });
     fs.writeFileSync(infoFile(), JSON.stringify(info));
     console.log(`[${new Date().toLocaleString()}] ${describe(info).split('\n')[0]}`);
@@ -110,7 +115,7 @@ export async function serveCommand(rest: string[]): Promise<'running' | 'done'> 
 
   // 이미 같은 버전·같은 옵션으로 켜져 있으면 그대로 둔다. 다르면(업데이트 뒤, 옵션 바꿈) 끄고 새로 켠다
   if (running) {
-    const same = running.version === VERSION && JSON.stringify(running.slots) === JSON.stringify(slots) && running.allow.join() === allow.join() && (!port || port === running.port);
+    const same = running.version === VERSION && JSON.stringify(running.slots) === JSON.stringify(slots) && running.allow.join() === allow.join() && (!port || port === running.port) && (running.observeSpec ?? null) === (obsSpec ?? null);
     if (same) { console.log(describe(running)); return 'done'; }
     console.log(running.version !== VERSION ? `원격 슬롯 서버를 새 버전으로 다시 켜요 (${running.version} → ${VERSION}). 연결된 PC는 저절로 다시 붙어요.` : '바뀐 설정으로 원격 슬롯 서버를 다시 켜요.');
     await stopRunning(running);
@@ -119,7 +124,7 @@ export async function serveCommand(rest: string[]): Promise<'running' | 'done'> 
   fs.mkdirSync(cdpmHome(), { recursive: true });
   try { if (fs.statSync(logFile()).size > 2 * 1024 * 1024) fs.renameSync(logFile(), `${logFile()}.old`); } catch { /* 없음 */ }
   const fd = fs.openSync(logFile(), 'a');
-  const args = [fileURLToPath(new URL('../cli.js', import.meta.url)), 'serve', '--run', ...(slotSpec ? ['--slots', slotSpec] : []), ...(allow.length ? ['--allow', allow.join(',')] : []), ...(port ? ['--port', String(port)] : [])];
+  const args = [fileURLToPath(new URL('../cli.js', import.meta.url)), 'serve', '--run', ...(slotSpec ? ['--slots', slotSpec] : []), ...(allow.length ? ['--allow', allow.join(',')] : []), ...(port ? ['--port', String(port)] : []), ...(obsSpec ? ['--observe-port', obsSpec] : [])];
   const child = spawn(process.execPath, args, { detached: true, stdio: ['ignore', fd, fd], windowsHide: true });
   child.unref();
   fs.closeSync(fd);

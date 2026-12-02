@@ -10,7 +10,10 @@
 // 이미 떠 있으면 다시 띄우지 않고 그 주소를 연다. 아무도 안 보면 10분 뒤 서버가 스스로 끝난다.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { cdpmHome } from '../paths.js';
+import { pidAlive } from '../util.js';
 import { CdpmError } from '../errors.js';
 import { VERSION } from '../version.js';
 import { isValidSlot } from '../slots.js';
@@ -31,6 +34,41 @@ const alive = async (port: number) => (await aliveVersion(port)) !== undefined;
 function openInBrowser(url: string) {
   const [cmd, args] = process.platform === 'darwin' ? ['open', [url]] : process.platform === 'win32' ? ['cmd', ['/c', 'start', '', url]] : ['xdg-open', [url]];
   spawn(cmd, args as string[], { detached: true, stdio: 'ignore' }).on('error', () => undefined).unref();
+}
+
+/**
+ * 이 PC의 관제 서버(127.0.0.1)가 떠 있게 한다. 없으면 떨어진 프로세스로 띄운다.
+ * CDPM을 업데이트한 뒤라 옛 버전이 떠 있으면 끄고 새 버전으로 다시 띄운다 (열린 관제 화면은 저절로 새로 고쳐진다).
+ * cdpm serve가 폰에서 여는 옵저버도 이걸 쓴다.
+ */
+export async function ensureWatchServer(port = WATCH_PORT, want = VERSION): Promise<void> {
+  // want: 떠 있어야 할 버전. cdpm serve는 디스크에 깔린 버전을 준다 (serve가 옛 버전으로 돌고 있어도 새 관제 서버를 끄지 않게)
+  const running = await aliveVersion(port);
+  if (running && running !== want) {
+    try {
+      const info = JSON.parse(fs.readFileSync(watchInfoFile(), 'utf8')) as { pid: number; port?: number };
+      if (!info.port || info.port === port) process.kill(info.pid);
+    } catch { /* 이미 꺼짐 */ }
+    for (let i = 0; i < 30 && (await alive(port)); i++) await new Promise((r) => setTimeout(r, 100));
+  }
+  if (!(await alive(port))) {
+    spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), 'observe', '--serve', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    let up = false;
+    for (let i = 0; i < 40 && !up; i++) { await new Promise((r) => setTimeout(r, 150)); up = await alive(port); }
+    if (!up) throw new Error(`관제 화면 서버를 띄우지 못했어요 (포트 ${port}). 다른 프로그램이 그 포트를 쓰고 있으면 --port로 바꿔 주세요.`);
+  }
+}
+
+/** 폰에서도 이 옵저버를 볼 수 있다는 안내 한 줄 (이 PC의 Tailscale 이름과 cdpm serve 상태에 맞춰) */
+async function phoneHint(): Promise<string> {
+  let name = '';
+  try { const { tailscaleStatus } = await import('../remote/tailscale.js'); name = (await tailscaleStatus())?.self.name ?? ''; } catch { /* Tailscale 없음 */ }
+  let port: number | null = null;
+  try { const sv = JSON.parse(fs.readFileSync(path.join(cdpmHome(), 'serve.json'), 'utf8')) as { pid: number; observePort?: number | null }; if (pidAlive(sv.pid)) port = sv.observePort ?? null; } catch { /* 꺼짐 */ }
+  const addr = `http://${name || '이PC의-Tailscale-이름'}:${port ?? 14900}`;
+  return port
+    ? `폰에서도 볼 수 있어요: 폰에 Tailscale을 깔고 같은 계정으로 로그인한 뒤 브라우저로 ${addr} 을 여세요.`
+    : `폰에서도 보려면: 이 PC에서 \`cdpm serve\`를 켜고, 폰에 Tailscale을 깔아 같은 계정으로 로그인한 뒤 브라우저로 ${addr} 을 여세요.`;
 }
 
 export async function watchCommand(args: string[]): Promise<void> {
@@ -57,21 +95,7 @@ export async function watchCommand(args: string[]): Promise<void> {
   // --cols 4, --port 14990 처럼 값을 받는 옵션의 값은 슬롯 번호로 보지 않는다
   const valued = new Set(['--cols', '--port', '--interval', '--device', '--bg']);
   const slots = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? '')).map(Number).filter(isValidSlot);
-  // CDPM을 업데이트한 뒤라 옛 버전 관제 서버가 떠 있으면 끄고 새 버전으로 다시 띄운다 (열린 관제 화면은 저절로 새로 고쳐진다)
-  const running = await aliveVersion(port);
-  if (running && running !== VERSION) {
-    try {
-      const info = JSON.parse(fs.readFileSync(watchInfoFile(), 'utf8')) as { pid: number; port?: number };
-      if (!info.port || info.port === port) process.kill(info.pid);
-    } catch { /* 이미 꺼짐 */ }
-    for (let i = 0; i < 30 && (await alive(port)); i++) await new Promise((r) => setTimeout(r, 100));
-  }
-  if (!(await alive(port))) {
-    spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), 'observe', '--serve', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
-    let up = false;
-    for (let i = 0; i < 40 && !up; i++) { await new Promise((r) => setTimeout(r, 150)); up = await alive(port); }
-    if (!up) throw new Error(`관제 화면 서버를 띄우지 못했어요 (포트 ${port}). 다른 프로그램이 그 포트를 쓰고 있으면 --port로 바꿔 주세요.`);
-  }
+  await ensureWatchServer(port);
   const cols = flag('--cols') !== undefined ? Number(flag('--cols')) : undefined;
   const every = flag('--interval') !== undefined ? Math.round(Number(flag('--interval')) * 1000) : undefined;
   const device = flag('--device');
@@ -104,4 +128,5 @@ export async function watchCommand(args: string[]): Promise<void> {
   if (!args.includes('--no-open')) openInBrowser(url);
   console.log(`관제 화면: ${url}${slots.length ? ` (${slots.join('·')}번 슬롯만 켜 두고 나머지는 옵저버 끔. 번호를 누르면 다시 보여요)` : ' (켜져 있는 슬롯 전부)'}`);
   console.log('다른 PC 슬롯도 여기서 보고 쓰려면: 두 PC 모두 같은 Tailscale 계정으로 로그인하고, 그 PC에서 `cdpm serve`를 켜 두세요.');
+  console.log(await phoneHint());
 }

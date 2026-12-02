@@ -90,7 +90,7 @@ function testPeers(): TsNode[] | null {
   if (!v) return null;
   return v.split(',').filter(Boolean).map((s) => {
     const [name, ip, shown, os] = s.split('@');
-    return { name, hostName: shown || name, ips: [ip], online: true, userId: 'test', os: os || '' };
+    return { name, hostName: shown || name, ips: [ip], online: true, userId: 'test', os: os || '', dns: '' };
   });
 }
 
