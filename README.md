@@ -4,7 +4,7 @@
 
 [한국어 README](README.ko.md)
 
-![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261202b)
+![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261202c)
 
 CDPM is an MCP server that keeps up to 99 Chrome instances ("slots") on fixed debugging ports and lets any number of Claude Code sessions and subagents drive them by number: *"open slot 3"*, *"log in on slot 1, then fill the form in slot 2"*. Each slot is an ordinary Chrome with its own profile, so logins stick between runs and the browser is the same one you would use by hand.
 
@@ -16,13 +16,13 @@ It grew out of running several Claude agents against logged-in web apps at once,
 
 Five agents on headless slots 2–6, one per slot, driven through the MCP server: a weather map, three.js 3D demos, Wikipedia, a map and GitHub. Chrome, Brave and Chromium side by side, slot 4 incognito. The Observer shows every slot live on one page, with each agent's last action on its tile. Screenshot from a real run.
 
-![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202b)
+![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202c)
 
 ## Observer
 
 `cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Each tile is a glass card in its slot color, and the front tab of each window glows. Below, five slots during a real run (headless; Chrome, Brave and Chromium; slot 4 incognito). From the rail on the right, pick how often tiles update (0.25 s to 30 s, or `cdpm observe --interval 5`; longer intervals keep Chrome and the observer quieter) and the background (none, dots, wide dots, grids, crosses, diagonal, blueprint, slot glow or grain; default wide dots).
 
-![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202b)
+![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202c)
 
 ## Remote slots (your other PCs, over Tailscale)
 
@@ -38,7 +38,7 @@ Use the slots of your other PCs from here, from any network. Each PC needs [Tail
 
 A slot is your regular Chrome, so sites see it as real Chrome. Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
 
-![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261202b)
+![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261202c)
 
 ## What is different
 

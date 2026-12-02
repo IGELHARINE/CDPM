@@ -3,6 +3,22 @@
 <title>CDPM social card</title>
 <!-- 대표 이미지 원본. 예매 화면은 가상(tickets.example), 실제 사이트 아님. 1280x640, @2x는 배율 2로 캡처 -->
 <script>
+const IC = {
+  back: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M16 10H4.5M9.5 4.8 4.3 10l5.2 5.2"/></svg>',
+  fwd: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M4 10h11.5M10.5 4.8l5.2 5.2-5.2 5.2"/></svg>',
+  reload: '<svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M15.6 10a5.6 5.6 0 1 1-1.7-4"/><path d="M14.4 2.8v3.6h-3.6"/></svg>',
+  info: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="7.2"/><path d="M10 9v4.6" stroke-linecap="round"/><circle cx="10" cy="6.4" r=".95" fill="currentColor" stroke="none"/></svg>',
+  tune: '<svg viewBox="0 0 20 20" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3.5 6.5h6M13.5 6.5h3M3.5 13.5h3M10.5 13.5h6"/><circle cx="11.5" cy="6.5" r="2"/><circle cx="8.5" cy="13.5" r="2"/></svg>',
+  star: '<svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><path d="m10 3.2 2.1 4.3 4.7.7-3.4 3.3.8 4.7L10 14l-4.2 2.2.8-4.7-3.4-3.3 4.7-.7z"/></svg>',
+  dots: '<svg viewBox="0 0 20 20" width="16" height="16" fill="currentColor"><circle cx="10" cy="4.6" r="1.45"/><circle cx="10" cy="10" r="1.45"/><circle cx="10" cy="15.4" r="1.45"/></svg>',
+};
+const BAR_CSS = '.bar .nb{width:28px;height:28px;display:grid;place-items:center;border-radius:50%;color:rgba(255,255,255,.92)} .bar .nb.dim{color:rgba(255,255,255,.38)} .bar .url{gap:8px} .bar .url .si{display:grid;place-items:center;width:22px;height:22px;margin-left:-6px;color:rgba(255,255,255,.9)} .bar .url .st{margin-left:auto;color:rgba(255,255,255,.75);display:grid;place-items:center} .bar .av{width:22px;height:22px;border-radius:50%;display:grid;place-items:center;font-size:10.5px;font-weight:700;color:#fff;background:rgba(255,255,255,.22)}';
+document.head.insertAdjacentHTML('beforeend', '<style>' + BAR_CSS + '</style>');
+const barHtml = (bg, urlBg, url) => '<div class="bar" style="background:' + bg + ';gap:2px;padding:0 8px">'
+  + '<span class="nb">' + IC.back + '</span><span class="nb dim">' + IC.fwd + '</span><span class="nb">' + IC.reload + '</span>'
+  + '<div class="url" style="background:' + urlBg + ';margin:0 6px">' + '<span class="si">' + (/^(127\.|localhost)/.test(url) ? IC.info : IC.tune) + '</span>' + url + '<span class="st">' + IC.star + '</span></div>'
+  + '<span class="av">I</span><span class="nb">' + IC.dots + '</span></div>';
+
 // CDPM 옵저버·슬롯 아이콘과 같은 7세그먼트 숫자 (꺼진 막대는 옅게)
 const COLORS = ['#2563EB','#C2410C','#15803D','#DC2626','#9333EA','#0E7490','#BE185D','#B45309','#0F766E','#4338CA'];
 const LIT = { 0: 'abcdef', 1: 'bc', 2: 'abged', 3: 'abgcd', 4: 'fgbc', 5: 'afgcd', 6: 'afgedc', 7: 'abc', 8: 'abcdefg', 9: 'abfgcd' };
@@ -112,7 +128,7 @@ function chrome({ x, y, w, h, slot, tabs, url, img, html, z = 10, ctlHi = false 
   const t = tabs.map((tt, i) => `<div class="tab" style="${i === 0 ? `background:${tb};color:#fff` : 'color:rgba(255,255,255,.72)'}"><span class="fav" style="background:${tt[1]}">${tt[2] || ''}</span>${tt[0]}</div>`).join('');
   add(`<div class="win" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;z-index:${z}">
     <div class="tabs" style="background:${frame}">${t}<div class="ctl"><i>─</i><i>▢</i><i>✕</i></div></div>
-    <div class="bar" style="background:${tb}"><div class="nav">←&nbsp;→&nbsp;⟳</div><div class="url" style="background:${dark(c, .55)}">🔒 ${url}</div><span style="opacity:.7">⋮</span></div>
+    ${barHtml(tb, dark(c, .55), url)}
     <div class="content" style="background:${img === 'observer.png' ? '#111214' : '#fff'}">${html ?? `<img src="${ASSET[img] ?? 'assets/' + img}">`}</div></div>`);
 }
 const T = {
