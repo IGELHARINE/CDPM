@@ -6,12 +6,12 @@
     "url": "https://github.com/IGELHARINE/CDPM",
     "source": "github"
   },
-  "version": "0.1.28",
+  "version": "0.1.29",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "cdpm-mcp",
-      "version": "0.1.28",
+      "version": "0.1.29",
       "transport": {
         "type": "stdio"
       }

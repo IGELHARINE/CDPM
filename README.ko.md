@@ -4,7 +4,7 @@
 
 [English README](README.md)
 
-![CDPM: Claude Code 에이전트를 위한 번호 붙은 Chrome 슬롯](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261202a)
+![CDPM: Claude Code 에이전트를 위한 번호 붙은 Chrome 슬롯](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261202b)
 
 CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 두고, 여러 Claude Code 세션과 서브에이전트가 번호만으로 조종하게 해 주는 MCP 서버입니다. *"3번 켜줘"*, *"1번에서 로그인하고 2번에서 양식 채워줘"* 식으로 씁니다. 슬롯마다 프로필이 따로 있는 평범한 Chrome이라, 로그인이 다음에도 유지되고 사람이 쓰는 브라우저와 똑같습니다.
 
@@ -16,19 +16,28 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 헤드리스 슬롯 2~6번에 에이전트 5개를 하나씩 맡겨 MCP 서버로 조작했습니다: 날씨 지도, three.js 3D 예제, 위키백과, 지도, GitHub. Chrome·Brave·Chromium을 섞었고 4번은 시크릿입니다. 옵저버 한 페이지에서 모든 슬롯을 실시간으로 보고, 칸마다 에이전트의 마지막 동작이 나옵니다. 실제 실행 화면입니다.
 
-![슬롯 5개가 동시에 일하는 모습을 옵저버로 보기](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202a)
+![슬롯 5개가 동시에 일하는 모습을 옵저버로 보기](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202b)
 
 ## 옵저버(관제 화면)
 
 `cdpm observe`로 켜져 있는 모든 슬롯을 한 페이지에서 실시간으로 봅니다. 슬롯마다 한 줄, 탭은 탭 줄 순서대로, 창마다 맨 앞 탭의 ★에 불이 들어오고, 칸마다 에이전트의 마지막 동작이 나옵니다. 칸은 슬롯 색 유리 카드이고, 창마다 앞에 보이는 탭이 빛납니다. 아래는 실제로 돌린 슬롯 5개입니다 (창 없음, Chrome·Brave·Chromium, 4번 시크릿). 오른쪽 세로 줄에서 화면을 받는 간격(0.25초~30초, 또는 `cdpm observe --interval 5`. 길게 할수록 Chrome과 옵저버가 덜 바쁨)과 배경(없음·점·성근 점·격자·십자·사선·블루프린트·슬롯 색 빛·질감, 기본 성근 점)을 고릅니다.
 
-![옵저버: 슬롯 5개를 한 페이지에서](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202a)
+![옵저버: 슬롯 5개를 한 페이지에서](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202b)
+
+## 원격 슬롯 (내 다른 PC, Tailscale로)
+
+내 다른 PC의 슬롯을 어느 네트워크에서든 여기서 씁니다. 각 PC에 [Tailscale](https://tailscale.com/download)을 깔고 같은 계정으로 로그인한 뒤, 슬롯을 쓰게 할 PC에서 `cdpm serve`를 켜 두면 됩니다.
+
+- Claude: 다른 PC 슬롯은 `이름:번호`로 씁니다 (예: `desktop-ab12cd3:5`, 그 PC의 Tailscale 이름). 켜기·이동·읽기·클릭·서브에이전트·메시지 모두 내 슬롯과 같습니다. `browser_status`에 연결되는 PC와 그 슬롯이 나옵니다. `cdpm remote`로 내 기기 중 `cdpm serve`가 켜진 곳을 보고, `cdpm remote name desktop-ab12cd3 office`로 짧은 이름을 붙일 수 있습니다 (`office:5`).
+- 옵저버: 오른쪽 세로 줄 맨 위 기기 버튼에서 Tailscale 상태(로그인됨·로그아웃·미설치·꺼짐·승인 대기 등)와 고치는 버튼(로그인·Tailscale 열기·설치)을 보고, 이 PC와 `cdpm serve`가 켜진 기기를 고릅니다. 고르면 그 PC 슬롯을 보고 관리합니다. Claude도 바꿀 수 있습니다: `cdpm observe --device <이름|this> --cols 3 --interval 2 --bg grid`는 열린 옵저버를 그 자리에서 바꿉니다.
+- 보안: 크롬 디버깅 포트는 그 PC 밖으로 나가지 않고 CDPM 도구 호출만 오갑니다. `cdpm serve`는 그 PC의 Tailscale 주소(100.x)에서만 받고, 요청마다 Tailscale에 물어 같은 계정의 기기인지 확인합니다 (태그 기기·공유받은 남의 기기는 거절). 웹 페이지에서 온 요청은 막습니다 (Origin·Sec-Fetch 머리말, 전용 머리말 필수, Host 확인). `browser_eval`·`browser_upload`는 그 PC가 허락해야 원격에서 씁니다 (`cdpm serve --allow eval,upload`). `--slots 3-7`로 일부 슬롯만 공유할 수 있습니다. 받은 명령은 `cdpm serve` 창에 모두 찍힙니다.
+- 윈도우: `cdpm serve`는 로그인한 내 터미널에서 켜세요 (창 있는 슬롯이 그 화면에 뜹니다). Node.js 방화벽 허용 규칙이 없는 PC는 처음 한 번 개인(Tailscale) 네트워크 허용을 물을 수 있습니다.
 
 ## 봇 탐지 시험
 
 슬롯은 평소 쓰는 크롬 그대로라, 사이트는 실제 크롬으로 봅니다. CDPM으로 조작한 창 모드 슬롯은 흔한 자동화 탐지를 통과했습니다: 국내 대형 티켓 예매 사이트, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile, Cloudflare 챌린지 (2026-11-30, Chrome 158). 전체 결과: [docs/bot-detection.md](docs/bot-detection.md#한국어).
 
-![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261202a)
+![CDPM 봇 탐지 시험 결과](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261202b)
 
 ## 무엇이 다른가
 
@@ -303,7 +312,9 @@ cdpm pause <슬롯...> | --all         멈추기: 그 슬롯의 에이전트 조
 cdpm resume <슬롯...> | --all        다시 시작: 기다리던 에이전트를 바로 깨움
 cdpm purge <슬롯>                    꺼진 슬롯의 프로필(로그인 정보) 삭제
 cdpm status                         슬롯 현황
-cdpm observe [슬롯...] [--cols N]    옵저버 (탭 화면 실시간 보기·관리, --port N, --stop: 끄기)
+cdpm observe [슬롯...] [--cols N]    옵저버 (탭 화면 실시간 보기·관리, --interval 초, --bg 배경, --device 이름|this, --port N, --stop: 끄기). 열린 옵저버가 있으면 그 자리에서 바꿈
+cdpm serve [--slots 3-7] [--allow eval,upload]  내 다른 PC(같은 Tailscale 계정)가 이 PC 슬롯을 쓰게 열기
+cdpm remote                         내 기기와 cdpm serve 켜진 곳 보기 (cdpm remote name <기기> <짧은 이름>: 짧은 이름 붙이기)
 cdpm statusline                     상태줄용 한 줄
 cdpm statusline-setup               Claude Code 상태줄에 슬롯 표시 켜기 (원래 설정 백업)
 ```

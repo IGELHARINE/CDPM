@@ -3,12 +3,15 @@
 //   cdpm observe 1 2          1번·2번 슬롯만
 //   cdpm observe 1 2 --cols 4 한 줄에 4칸
 //   cdpm observe --interval 5 화면을 5초마다 받기 (0.25·0.5·1·2·5·10·30, 기본 1)
+//   cdpm observe --device DESKTOP-AB12CD3   보는 기기 바꾸기 (this = 이 PC). 열린 관제 화면이 있으면 그 화면을 바로 바꾼다
+//   cdpm observe --bg grid    배경 (none·dots·wide·grid·fine·cross·diag·blue·glow·grain)
 //   cdpm observe --stop       관제 서버 끄기
 // 서버는 따로 떨어진 프로세스로 띄우고 이 명령은 주소만 알려 주고 끝난다 (에이전트가 실행해도 기다리지 않게).
 // 이미 떠 있으면 다시 띄우지 않고 그 주소를 연다. 아무도 안 보면 10분 뒤 서버가 스스로 끝난다.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { CdpmError } from '../errors.js';
 import { isValidSlot } from '../slots.js';
 import { startWatchServer, WATCH_PORT, watchInfoFile } from './server.js';
 
@@ -48,7 +51,7 @@ export async function watchCommand(args: string[]): Promise<void> {
     return;
   }
   // --cols 4, --port 14990 처럼 값을 받는 옵션의 값은 슬롯 번호로 보지 않는다
-  const valued = new Set(['--cols', '--port', '--interval']);
+  const valued = new Set(['--cols', '--port', '--interval', '--device', '--bg']);
   const slots = args.filter((a, i) => !a.startsWith('--') && !valued.has(args[i - 1] ?? '')).map(Number).filter(isValidSlot);
   if (!(await alive(port))) {
     spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), 'observe', '--serve', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
@@ -56,7 +59,30 @@ export async function watchCommand(args: string[]): Promise<void> {
     for (let i = 0; i < 40 && !up; i++) { await new Promise((r) => setTimeout(r, 150)); up = await alive(port); }
     if (!up) throw new Error(`관제 화면 서버를 띄우지 못했어요 (포트 ${port}). 다른 프로그램이 그 포트를 쓰고 있으면 --port로 바꿔 주세요.`);
   }
+  const cols = flag('--cols') !== undefined ? Number(flag('--cols')) : undefined;
+  const every = flag('--interval') !== undefined ? Math.round(Number(flag('--interval')) * 1000) : undefined;
+  const device = flag('--device');
+  const bg = flag('--bg');
+  // 이미 열린 관제 화면이 있으면 새 창을 열지 않고 그 화면을 바꾼다 (기기·칸 수·간격·배경·슬롯)
+  const changes = device !== undefined || cols !== undefined || every !== undefined || bg !== undefined || slots.length > 0;
+  let pc: string | undefined;
+  if (changes) {
+    const info = JSON.parse(fs.readFileSync(watchInfoFile(), 'utf8')) as { ctl?: string };
+    const r = await fetch(`http://127.0.0.1:${port}/api/control`, {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-cdpm-ctl': info.ctl ?? '' },
+      body: JSON.stringify({ ...(device !== undefined ? { device } : {}), ...(cols !== undefined ? { cols } : {}), ...(every !== undefined ? { every } : {}), ...(bg !== undefined ? { bg } : {}), ...(slots.length ? { slots } : {}) }),
+    }).then((x) => x.json() as Promise<{ ok: boolean; message?: string; clients?: number; pc?: string }>).catch(() => ({ ok: false, message: '관제 서버에 바꾸기 요청을 보내지 못했어요.' } as { ok: boolean; message?: string; clients?: number; pc?: string }));
+    if (!r.ok) throw new CdpmError(r.message ?? '바꾸지 못했어요.');
+    pc = r.pc;
+    if (r.clients && !args.includes('--open')) {
+      const what = [device !== undefined && `기기: ${device}`, cols !== undefined && `한 줄 ${cols}칸`, every !== undefined && `${every / 1000}초마다`, bg !== undefined && `배경: ${bg}`, slots.length && `${slots.join('·')}번 슬롯`].filter(Boolean).join(', ');
+      console.log(`열려 있는 관제 화면 ${r.clients}개를 바꿨어요 (${what}).`);
+      return;
+    }
+  }
   const q = new URLSearchParams();
+  if (pc) q.set('pc', pc);
+  if (bg) q.set('bg', bg);
   if (slots.length) q.set('slots', [...new Set(slots)].join(','));
   if (Number(flag('--cols'))) q.set('cols', String(Number(flag('--cols'))));
   // --interval 5: 화면을 5초마다 받는다 (0.25·0.5·1·2·5·10·30초 중에서)

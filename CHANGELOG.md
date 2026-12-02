@@ -3,6 +3,16 @@
 버전 번호는 `package.json`에서 관리해요. 확인: `cdpm --version` (직접 받았으면 `node dist/cli.js --version`).
 업데이트 방법은 README의 "업데이트" 항목을 보세요.
 
+## 0.1.29 (2026-12-02)
+
+- 원격 슬롯: 같은 Tailscale 계정으로 로그인한 내 다른 PC의 슬롯을 어느 네트워크에서든 씀. 그 PC에서 `cdpm serve`를 켜 두면 Claude가 `이름:번호`(예: `desktop-ab12cd3:5`)로 켜기·이동·읽기·클릭·서브에이전트·메시지까지 내 슬롯과 똑같이 다룸. `browser_status`에 연결되는 PC와 그 슬롯이 나옴. CDP는 그 PC 밖으로 나가지 않고 CDPM 도구 호출만 오감.
+- `cdpm serve` 보안: 그 PC의 Tailscale 주소(100.x)에서만 받고, 요청마다 Tailscale whois로 같은 계정 기기인지 확인 (태그·공유 기기 거절). 웹 페이지 요청 차단(Origin·Sec-Fetch 머리말, 전용 머리말 x-cdpm 필수, Host 확인). 연결은 처음 맺은 기기만 이어 씀. `browser_eval`·`browser_upload`는 기본으로 원격 사용 막음(`--allow eval,upload`), `--slots 3-7`로 일부만 공유. 받은 명령은 serve 창에 모두 찍음. 30분 안 쓴 연결은 닫음.
+- `cdpm remote`: 내 기기와 `cdpm serve`가 켜진 곳 보기, `cdpm remote name <기기> <짧은 이름>`으로 짧은 이름 붙이기.
+- 옵저버 기기 고르기: 오른쪽 세로 줄 맨 위 기기 버튼(이름 앞 4자)과 Devices 판. Tailscale 상태를 상태 카드로 보여 주고(로그인됨·연결 중·로그아웃·승인 대기·연결 꺼 둠·꺼짐·미설치) 고치는 버튼(로그인 주소 열기·Tailscale 열기·설치 페이지·관리 화면)을 둠. 이 PC는 늘 맨 위, 그 아래는 `cdpm serve`가 켜진 기기만. 기기 이름은 그 PC의 실제 이름(Tailscale에서 이름을 바꾸면 바꾼 이름, 새로 고침하면 바로 반영). 고른 기기에만 연결해 화면을 받음. 그 기기와 연결이 안 되면 화면 가운데에 이유(serve 꺼짐·오프라인·로그아웃·옛 버전·방화벽 의심)와 "이 PC로 돌아가기".
+- Claude가 열린 옵저버를 바꿈: `cdpm observe --device <이름|this> --cols N --interval S --bg 배경 [슬롯…]`. 열린 화면이 있으면 그 자리에서 바뀌고(사이드바에서 고른 것처럼 기억), 없으면 그 설정으로 열림. 옵저버 서버가 만든 별도 표(watch.json, 본인만 읽기)가 있어야만 받음.
+- README 옵저버·데모·대표 이미지를 새 옵저버 화면(기기 버튼이 들어간 오른쪽 세로 줄)으로 다시 찍었어요 (실제로 MCP 서버로 조작한 슬롯 5개).
+- 시험: 원격 슬롯 단위 시험(표기·호출 나누기·Tailscale 정보·이름·공유 범위)과 통합 시험(한 PC에서 serve와 MCP 서버를 따로 띄워 진짜 크롬으로 켜기·읽기·화면·거절·웹 요청 차단) 추가. 실제로 맥에서 사무실 윈도우 PC 슬롯을 Tailscale로 조작하고 옵저버로 확인.
+
 ## 0.1.28 (2026-12-02)
 
 - 옵저버 디자인: 탭 칸을 슬롯 색 유리 카드로 (창에서 앞에 보이는 탭만 진하게 빛남), 속성 알약(브라우저·headless·incognito) 길이 통일, 얇은 반투명 스크롤바. 사이드바에 배경 선택 추가 (None·Dots·Wide dots·Grid·Fine grid·Crosses·Diagonal·Blueprint·Slot glow·Grain, 기본 Wide dots, 브라우저에 기억).

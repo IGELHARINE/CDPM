@@ -9,7 +9,8 @@ import { isClaudeCode, setClientName } from './client-info.js';
 import { startSweeper } from './cdp/sessions.js';
 import { startSlotWatcher, verifySlotPid, sweepIncognitoProfiles } from './service.js';
 import { startTaskbarWatcher } from './taskbar/watcher.js';
-import { registerTools, serverInstructions } from './tools/register.js';
+import { DEFAULT_AGENT, registerTools, serverInstructions } from './tools/register.js';
+import { wrapLocal } from './remote/wrap.js';
 import { VERSION } from './version.js';
 
 export async function startServer() {
@@ -27,8 +28,15 @@ export async function startServer() {
   server.server.oninitialized = () => {
     if (isClaudeCode()) autoSetupOnce();
   };
+  // 다른 PC의 슬롯("office:3")도 받게 한다 (cdpm serve가 도는 같은 Tailscale 계정의 PC)
+  wrapLocal(server, DEFAULT_AGENT);
   registerTools(server);
   await server.connect(new StdioServerTransport());
+  startBackground();
+}
+
+/** 슬롯 감시·아이콘·정리 같은 뒤쪽 일 (MCP 서버와 cdpm serve가 같이 쓴다) */
+export function startBackground() {
   startTaskbarWatcher(verifySlotPid);
   startSlotWatcher();
   // CDPM이 꺼진 사이 끝난 시크릿 슬롯의 임시 프로필을 치운다

@@ -24,6 +24,7 @@ import { colorOf, isValidSlot, portOf } from '../slots.js';
 import { VERSION } from '../version.js';
 import { moveTab, WATCH_AGENT, type MoveRequest } from './move.js';
 import { watchPage } from './page.js';
+import { isRemoteNo, remoteObserver, type ViewWish } from './remote.js';
 
 export const WATCH_PORT = 14900;
 const SCAN_MS = 1000;       // 탭 목록·기록부를 다시 보는 간격
@@ -31,6 +32,8 @@ const FAST_MS = 1000;       // 화면이 바뀌고 있는 탭을 찍는 간격 (
 const SLOW_MS = 3000;       // 알림창이 떠 있는 탭을 다시 볼 때까지 기다리는 시간
 /** 관제 화면에서 고를 수 있는 화면 받는 간격 */
 export const EVERY_CHOICES = [250, 500, 1000, 2000, 5000, 10_000, 30_000];
+/** 관제 화면 배경 (page.ts의 BGS와 같은 이름) */
+export const BG_KINDS = ['none', 'dots', 'wide', 'grid', 'fine', 'cross', 'diag', 'blue', 'glow', 'grain'];
 const SMALL_W = 640, BIG_W = 1600;
 // 녹화 스트림의 폭은 관제 화면에서 칸이 실제로 그려지는 크기에 맞춘다 (작게 받아 크게 늘리면 글자가 뭉개진다).
 // 자주 다시 시작하지 않게 몇 단계로만 나눈다.
@@ -115,12 +118,15 @@ interface SlotInfo {
 
 interface Activity { at: string; slot: number; tab?: string; who: string; what: string; title?: string }
 
-interface Client { res: http.ServerResponse; slots: Set<number> | 'all'; focus?: string; /** 관제 화면이 다른 탭 뒤에 가려져 안 보이는 중 (그동안은 화면을 받지 않는다) */ idle?: boolean; /** 관제 화면에서 접어 둔 슬롯 (탭 목록은 주고 화면은 받지 않는다) */ skip?: Set<number>; /** 화면 받는 간격(ms). 이 관제 화면이 고른 값 */ every?: number; /** 칸 하나, 크게 본 칸이 화면에서 차지하는 폭 (실제 픽셀) */ w?: number; bw?: number }
+interface Client { res: http.ServerResponse; slots: Set<number> | 'all'; /** 보고 있는 PC: 'local'(이 PC) 또는 다른 PC의 Tailscale 기기 이름 */ pc?: string; /** 마지막으로 알린 그 PC와의 연결 상태 */ pcState?: string; focus?: string; /** 관제 화면이 다른 탭 뒤에 가려져 안 보이는 중 (그동안은 화면을 받지 않는다) */ idle?: boolean; /** 관제 화면에서 접어 둔 슬롯 (탭 목록은 주고 화면은 받지 않는다) */ skip?: Set<number>; /** 화면 받는 간격(ms). 이 관제 화면이 고른 값 */ every?: number; /** 칸 하나, 크게 본 칸이 화면에서 차지하는 폭 (실제 픽셀) */ w?: number; bw?: number }
 
-export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: number; token: string; close: (exit?: boolean) => void }> {
+/** embedded: cdpm serve 안에서 다른 PC에 화면을 내보내려고 띄운 옵저버 (watch.json을 쓰지 않고, 저절로 꺼지지 않고, 다른 PC 슬롯을 섞지 않는다) */
+export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?: boolean } = {}): Promise<{ port: number; token: string; close: (exit?: boolean) => void }> {
   /** 실제로 열린 포트 (0을 주면 빈 포트를 골라 준다: 시험용) */
   let port = wantPort;
   const token = randomBytes(18).toString('hex');
+  /** Claude(`cdpm observe --device …`)가 열린 관제 화면을 바꿀 때 쓰는 표. watch.json(이 PC 사용자 폴더)에만 둔다 */
+  const ctl = randomBytes(18).toString('hex');
   const clients = new Set<Client>();
   const tabs = new Map<string, TabState>();          // key: `${slot}:${targetId}`
   let slots: SlotInfo[] = [];
@@ -134,7 +140,9 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     const s = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const c of clients) if (!only || only(c)) c.res.write(s);
   };
-  const wants = (c: Client, slot: number) => c.slots === 'all' || c.slots.has(slot);
+  // 관제 화면은 PC 하나씩 본다 (사이드바에서 고름). 슬롯 번호로 어느 PC 것인지 안다
+  const pcOfNo = (slot: number) => (isRemoteNo(slot) ? remote?.pcOf(slot) : 'local');
+  const wants = (c: Client, slot: number) => pcOfNo(slot) === (c.pc ?? 'local') && (c.slots === 'all' || c.slots.has(slot));
   // 켜진 슬롯만 보여 준다. 꺼진 슬롯은 번호를 직접 골라 연 경우(cdpm observe 1 2)에만 'Slot is off'로 보여 준다
   const slotsFor = (c: Client) => slots.filter((s) => wants(c, s.no) && (s.running || c.slots !== 'all'));
   // 보고 있는 사람이 있는 슬롯만 화면을 받는다 (관제 화면이 가려져 있으면 그 사람은 안 보는 것으로 친다)
@@ -143,6 +151,59 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
   const anyWants = (slot: number) => [...clients].some((c) => sees(c, slot));
   // 활동 기록은 관제 화면에서 더 보여 주지 않는다 → 보내지 않고 최근 것만 조금 남긴다 (나중에 쓸 때를 위해)
   const note = (a: Activity) => { activity.push(a); if (activity.length > 200) activity.shift(); };
+  // 다른 PC(cdpm serve)의 슬롯: 그 PC가 보내 주는 상태·화면을 그대로 섞는다 (번호는 이 옵저버 안의 번호, 예: office 5번 → 1005)
+  const remoteLast = new Map<string, string>();   // `${번호}:${탭}` → 마지막 화면
+  const remote = opts.embedded ? null : remoteObserver({
+    onChange: () => { lastState = ''; soonScan(); },
+    onFrame: (no, id, data) => { remoteLast.set(`${no}:${id}`, data); push('frame', { slot: no, id, data }, (c) => sees(c, no)); },
+  });
+  // 사이드바의 PC 고르기: Tailscale 로그인 상태와 내 기기 목록 (15초마다 다시 본다, 바뀌면 보낸다)
+  let pcsJson = '', pcsAt = 0, pcsBusy = false;
+  let overview: unknown, localName = '';
+  const pcsFor = () => pcsJson;
+  // 이 PC 슬롯 수: 다른 PC를 보는 동안에도 맞게 (그동안은 이 PC 슬롯을 훑지 않는다) 기록부의 살아 있는 프로세스로 센다
+  const localCount = () => { try { return Object.values(readRegistry().slots).filter((r) => !!r.pid && pidAlive(r.pid)).length; } catch { return 0; } };
+  /** 이 PC 이름 (맥은 시스템 설정의 컴퓨터 이름: "홍길동의 MacBook Pro"처럼 Tailscale에 나오는 이름과 같다) */
+  async function thisPcName(): Promise<string> {
+    if (localName) return localName;
+    const { hostname } = await import('node:os');
+    localName = hostname().replace(/\.local$/, '');
+    if (process.platform === 'darwin') {
+      const { execFile } = await import('node:child_process');
+      localName = await new Promise<string>((r) => execFile('scutil', ['--get', 'ComputerName'], { timeout: 2000 }, (e, out) => r(!e && out.trim() ? out.trim() : localName)));
+    }
+    return localName;
+  }
+  async function pushPcs(force = false) {
+    if (pcsBusy || !clients.size) return;
+    pcsBusy = true;
+    try {
+      // Tailscale 상태·기기 목록은 15초마다 다시 묻고, 이 PC 슬롯 수는 훑을 때마다 새로 센다
+      if (force || !overview || Date.now() - pcsAt > 15_000) {
+        const { pcOverview } = await import('../remote/peers.js');
+        overview = await pcOverview();
+        pcsAt = Date.now();
+      }
+      const o = overview as { self?: { hostName?: string } };
+      const local = { name: 'local', hostName: o.self?.hostName || (await thisPcName()), os: process.platform === 'darwin' ? 'macOS' : process.platform === 'win32' ? 'Windows' : 'Linux', slots: localCount() };
+      const json = JSON.stringify({ ...o, local });
+      if (json !== pcsJson) { pcsJson = json; for (const c of clients) c.res.write(`event: pcs\ndata: ${json}\n\n`); }
+    } catch { /* 다음에 */ } finally { pcsBusy = false; }
+  }
+  const validNo = (n: number) => isValidSlot(n) || (!!remote && isRemoteNo(n));
+  /** 원격 PC들에 알릴 보는 방식 (여러 관제 화면이면 합친다: 가장 짧은 간격, 가장 큰 폭, 모두가 접은 슬롯만 접기) */
+  const wish = (): ViewWish => {
+    const cs = [...clients];
+    const nums = (f: (c: Client) => number | undefined) => cs.map(f).filter((x): x is number => typeof x === 'number');
+    const ws = nums((c) => c.w), bws = nums((c) => c.bw), evs = nums((c) => c.every);
+    const skip = remote ? remote.slots().map((s) => s.no).filter((no) => cs.every((c) => c.idle || !wants(c, no) || c.skip?.has(no))) : [];
+    return {
+      focus: cs.map((c) => c.focus).find((f) => !!f && isRemoteNo(Number(f.split(':')[0]))),
+      idle: !cs.length || cs.every((c) => c.idle),
+      ...(ws.length ? { w: Math.max(...ws) } : {}), ...(bws.length ? { bw: Math.max(...bws) } : {}), ...(evs.length ? { every: Math.min(...evs) } : {}),
+      skip,
+    };
+  };
 
   // ── 화면 받기 ──
   // 앞에 보이는 탭: 녹화 스트림 (Chrome이 이미 그리고 있는 화면을 줄여 보내 줄 뿐이라 창에 변화가 없다).
@@ -310,8 +371,8 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     const reg = readRegistry();
     const asked = new Set<number>();
     let all = false;
-    for (const c of clients) { if (c.slots === 'all') all = true; else for (const s of c.slots) asked.add(s); }
-    const nums = new Set<number>([...asked, ...(all ? Object.keys(reg.slots).map(Number).filter(isValidSlot) : [])]);
+    for (const c of clients) { if ((c.pc ?? 'local') !== 'local') continue; if (c.slots === 'all') all = true; else for (const s of c.slots) asked.add(s); }
+    const nums = new Set<number>([...asked, ...(all ? Object.keys(reg.slots).map(Number).filter(isValidSlot) : [])].filter((n) => isValidSlot(n)));
     const out: SlotInfo[] = [];
     const live = new Set<string>();
     await Promise.all([...nums].sort((a, b) => a - b).map(async (no) => {
@@ -426,7 +487,21 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     }
     known = live;
     slots = out.sort((a, b) => a.no - b.no);
+    if (remote) {
+      void remote.sync(new Set([...clients].map((c) => c.pc ?? 'local').filter((x) => x !== 'local')));
+      const rs = remote.slots() as unknown as SlotInfo[];
+      slots = [...slots, ...rs];
+      const liveRemote = new Set(rs.flatMap((x) => x.tabs.map((t) => `${x.no}:${t.targetId}`)));
+      for (const k of remoteLast.keys()) if (!liveRemote.has(k)) remoteLast.delete(k);
+      // 다른 PC를 보는 관제 화면에 그 PC와의 연결 상태를 알린다 (안 되면 화면 가운데에 안내)
+      for (const c of clients) {
+        const pc = c.pc ?? 'local';
+        const st = pc === 'local' ? 'ok' : remote.stateOf(pc);
+        if (st !== c.pcState) { c.pcState = st; c.res.write(`event: pcstate\ndata: ${JSON.stringify({ pc, state: st })}\n\n`); }
+      }
+    }
     const json = JSON.stringify(slots);
+    if (!opts.embedded) void pushPcs();
     if (json !== lastState) { lastState = json; for (const c of clients) c.res.write(`event: state\ndata: ${JSON.stringify(slotsFor(c))}\n\n`); }
   }
 
@@ -504,6 +579,35 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     throw new Error('Unknown action.');
   }
 
+  /** 기기 이름(전체·앞부분·Tailscale 이름, 대소문자 무관)을 관제 화면이 쓰는 기기 키로. 'local'·'this'는 이 PC */
+  async function resolveDevice(want: string): Promise<string> {
+    const w = want.trim().toLowerCase();
+    if (['local', 'this', 'this pc', 'here'].includes(w)) return 'local';
+    const { pcOverview } = await import('../remote/peers.js');
+    const o = await pcOverview();
+    const local = (o.self?.hostName ?? (await thisPcName())).toLowerCase();
+    if (w === local || w === (o.self?.name ?? '') || (w.length >= 2 && local.startsWith(w))) return 'local';
+    const hit = o.pcs.find((p) => p.name === w || p.hostName.toLowerCase() === w) ?? o.pcs.find((p) => w.length >= 2 && (p.hostName.toLowerCase().startsWith(w) || p.name.startsWith(w)));
+    const list = ['this PC', ...o.pcs.filter((p) => p.serve && !p.old).map((p) => p.hostName)].join(', ');
+    if (!hit) throw new Error(`No device named "${want}". Available: ${list}.`);
+    if (!hit.online) throw new Error(`${hit.hostName} is offline.`);
+    if (!hit.serve) throw new Error(`cdpm serve is not running on ${hit.hostName}. Run it there first.`);
+    if (hit.old) throw new Error(`The CDPM on ${hit.hostName} is too old to show its slots. Update it there.`);
+    return hit.name;
+  }
+
+  async function control(body: { device?: unknown; cols?: unknown; every?: unknown; bg?: unknown; slots?: unknown }) {
+    const out: { pc?: string; cols?: number; every?: number; bg?: string; slots?: number[] } = {};
+    if (typeof body.device === 'string' && body.device.trim()) out.pc = await resolveDevice(body.device);
+    if (body.cols !== undefined) { const n = Number(body.cols); if (!Number.isInteger(n) || n < 1 || n > 10) throw new Error('cols must be 1-10.'); out.cols = n; }
+    if (body.every !== undefined) { const n = Number(body.every); if (!EVERY_CHOICES.includes(n)) throw new Error('interval must be one of 0.25, 0.5, 1, 2, 5, 10, 30 seconds.'); out.every = n; }
+    if (typeof body.bg === 'string') { if (!BG_KINDS.includes(body.bg)) throw new Error(`bg must be one of ${BG_KINDS.join(', ')}.`); out.bg = body.bg; }
+    if (Array.isArray(body.slots)) out.slots = body.slots.map(Number).filter(isValidSlot);
+    const n = clients.size;
+    if (n) for (const c of clients) c.res.write(`event: control\ndata: ${JSON.stringify(out)}\n\n`);
+    return { ok: true, clients: n, ...out };
+  }
+
   const readBody = (req: http.IncomingMessage) => new Promise<any>((resolve, reject) => {
     let s = '';
     req.on('data', (d) => { s += d; if (s.length > 100_000) req.destroy(); });
@@ -521,6 +625,11 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store', 'Content-Security-Policy': "frame-ancestors 'none'", 'X-Frame-Options': 'DENY' });
       return res.end(watchPage(token));
     }
+    // Claude가 보내는 바꾸기 요청 (cdpm observe --device … --cols …): 열린 관제 화면들에 그대로 전한다
+    if (url.pathname === '/api/control' && req.method === 'POST' && !opts.embedded) {
+      if (req.headers['x-cdpm-ctl'] !== ctl) return json(403, { error: 'bad token' });
+      try { return json(200, await control(await readBody(req))); } catch (e) { return json(200, { ok: false, message: (e as Error).message }); }
+    }
     const given = url.searchParams.get('token') ?? req.headers['x-cdpm-watch'];
     if (given !== token) return json(403, { error: 'bad token' });
     if (url.pathname === '/events') {
@@ -531,17 +640,27 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       (res as any).cdpmClient = c;
       res.write(`event: hello\ndata: ${JSON.stringify({ version: VERSION, id: (c as any).id = randomBytes(6).toString('hex') })}\n\n`);
       res.write(`event: state\ndata: ${JSON.stringify(slotsFor(c))}\n\n`);
+      // 새로 연 관제 화면(새로고침 포함)은 Tailscale 상태·기기 이름을 바로 다시 읽는다 (기기 이름을 바꿨으면 바로 보이게)
+      if (pcsFor()) res.write(`event: pcs\ndata: ${pcsFor()}\n\n`);
+      void import('../remote/tailscale.js').then((m) => m.forgetStatus()).then(() => pushPcs(true));
       for (const [key, t] of tabs) { const slot = Number(key.split(':')[0]); if (t.last && wants(c, slot)) res.write(`event: frame\ndata: ${JSON.stringify({ slot, id: t.targetId, data: t.last })}\n\n`); }
+      for (const [key, data] of remoteLast) { const slot = Number(key.split(':')[0]); if (wants(c, slot)) res.write(`event: frame\ndata: ${JSON.stringify({ slot, id: key.slice(key.indexOf(':') + 1), data })}\n\n`); }
       for (const a of activity.slice(-60)) if (wants(c, a.slot)) res.write(`event: activity\ndata: ${JSON.stringify(a)}\n\n`);
       void scan();
-      req.on('close', () => { clients.delete(c); idleSince = Date.now(); void scan(); });
+      req.on('close', () => { clients.delete(c); idleSince = Date.now(); remote?.view(wish()); if (!clients.size) void remote?.sync(new Set()); void scan(); });
       return;
     }
     if (req.method !== 'POST') return json(404, { error: 'not found' });
     try {
       const body = await readBody(req);
       // 슬롯 번호는 1~99만 받는다 (표를 가진 쪽이라도 아무 포트에나 붙게 하지 않게)
-      for (const k of ['slot', 'from', 'to'] as const) if (k in body && !isValidSlot(Number((body as Record<string, unknown>)[k]))) return json(400, { ok: false, message: `Bad slot number (${k}).` });
+      for (const k of ['slot', 'from', 'to'] as const) if (k in body && !validNo(Number((body as Record<string, unknown>)[k]))) return json(400, { ok: false, message: `Bad slot number (${k}).` });
+      // 다른 PC 슬롯에 누른 것은 그 PC로 넘긴다
+      if (remote && ['/api/move', '/api/tab', '/api/slot'].includes(url.pathname) && (['slot', 'from', 'to'] as const).some((k) => k in body && isRemoteNo(Number((body as Record<string, unknown>)[k])))) {
+        const r = await remote.api(url.pathname, body as Record<string, unknown>);
+        void scan();
+        return json(200, r);
+      }
       if (url.pathname === '/api/move') {
         const r = await moveTab(body as MoveRequest);
         if (r.status === 'moved') note({ at: new Date().toISOString(), slot: (body as MoveRequest).to, who: 'you', what: `moved from slot ${(body as MoveRequest).from}` });
@@ -550,19 +669,35 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
       }
       if (url.pathname === '/api/tab') { const message = await tabAction(body); void scan(); return json(200, { ok: true, message }); }
       if (url.pathname === '/api/slot') { const message = await slotAction(body); void scan(); return json(200, { ok: true, message }); }
+      if (url.pathname === '/api/tailscale' && !opts.embedded) {
+        // 사이드바의 Tailscale 로그인 버튼: 로그인 주소를 받아 관제 화면이 새 탭으로 연다
+        if (process.env.CDPM_PREVIEW_TAILSCALE) return json(200, { ok: true, preview: true, ...(body.action === 'login' ? { url: 'https://login.tailscale.com/' } : { message: 'Preview: this would open the Tailscale app' }) });
+        const ts = await import('../remote/tailscale.js');
+        // 상태가 바뀌는 대로 사이드바를 다시 그리게 몇 번 다시 본다 (로그인을 마치는 데 시간이 걸린다)
+        for (const ms of [3000, 8000, 20_000, 45_000]) setTimeout(() => { ts.forgetStatus(); void pushPcs(true); }, ms);
+        if (body.action === 'open') {
+          const err = await ts.openTailscaleApp();
+          return json(200, err ? { ok: false, message: err } : { ok: true, message: 'Opened Tailscale. Turn it on there.' });
+        }
+        const r = await ts.startLogin();
+        return json(200, r.error ? { ok: false, message: r.error } : { ok: true, url: r.url, done: r.done });
+      }
       if (url.pathname === '/api/view') {
         // 보는 슬롯과 크게 보는 탭을 바꾼다 (그 탭만 빠르고 크게 받는다)
         const c = [...clients].find((x) => (x as any).id === body.id);
         if (c) {
-          if (Array.isArray(body.slots)) c.slots = body.slots.length ? new Set(body.slots.map(Number).filter(isValidSlot)) : 'all';
+          if (Array.isArray(body.slots)) c.slots = body.slots.length ? new Set(body.slots.map(Number).filter(validNo)) : 'all';
           c.focus = typeof body.focus === 'string' ? body.focus : undefined;
           c.idle = !!body.idle;
+          if (!opts.embedded) { const pc = typeof body.pc === 'string' && /^[a-z0-9-]{1,63}$/.test(body.pc) ? body.pc : 'local'; if (pc !== (c.pc ?? 'local')) { c.pc = pc; c.pcState = undefined; void pushPcs(true); } }
           c.w = Number(body.w) > 0 ? Math.min(4000, Number(body.w)) : undefined;
           c.bw = Number(body.bw) > 0 ? Math.min(4000, Number(body.bw)) : undefined;
           c.every = EVERY_CHOICES.includes(Number(body.every)) ? Number(body.every) : undefined;
-          c.skip = new Set(Array.isArray(body.skip) ? body.skip.map(Number).filter(isValidSlot) : []);
+          c.skip = new Set(Array.isArray(body.skip) ? body.skip.map(Number).filter(validNo) : []);
           // 가려져 있던 동안(또는 접어 둔 슬롯)은 화면을 보내지 않았으므로, 다시 보게 된 슬롯의 마지막 화면을 보내 준다
           for (const [key, t] of tabs) { const slot = Number(key.split(':')[0]); if (t.last && sees(c, slot)) c.res.write(`event: frame\ndata: ${JSON.stringify({ slot, id: t.targetId, data: t.last })}\n\n`); }
+          for (const [key, data] of remoteLast) { const slot = Number(key.split(':')[0]); if (sees(c, slot)) c.res.write(`event: frame\ndata: ${JSON.stringify({ slot, id: key.slice(key.indexOf(':') + 1), data })}\n\n`); }
+          remote?.view(wish());
           lastState = '';
           void scan();
         }
@@ -586,7 +721,7 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
   const timer = setInterval(() => {
     // 아무도 안 보고(보는 사람이 없으면 탭에 붙지도 않는다) 켜진 슬롯도 없이 10분이 지나면 스스로 끝낸다.
     // 슬롯이 켜져 있는 동안은 끄지 않는다: 잠깐 다른 화면을 보다 돌아왔을 때 관제 주소가 안 열리면 안 되니까.
-    if (clients.size || slotsRunning()) idleSince = Date.now();
+    if (clients.size || slotsRunning() || opts.embedded) idleSince = Date.now();
     else if (Date.now() - idleSince > IDLE_EXIT_MS) close();
     // 아무도 안 보면 훑지 않는다. 다들 관제 화면을 가려 둔 동안은 5초에 한 번만
     const allIdle = [...clients].every((c) => c.idle);
@@ -594,15 +729,19 @@ export async function startWatchServer(wantPort = WATCH_PORT): Promise<{ port: n
     lastScanAt = Date.now();
     void scan().catch(() => undefined);
   }, SCAN_MS);
-  fs.mkdirSync(cdpmHome(), { recursive: true });
-  fs.writeFileSync(watchInfoFile(), JSON.stringify({ pid: process.pid, port, startedAt: new Date().toISOString() }));
+  if (!opts.embedded) {
+    fs.mkdirSync(cdpmHome(), { recursive: true });
+    fs.writeFileSync(watchInfoFile(), JSON.stringify({ pid: process.pid, port, startedAt: new Date().toISOString(), ctl }), { mode: 0o600 });
+  }
   function close(exit = true) {
     clearInterval(timer);
     stopMacBubbles();
     stopWinTabs();
     for (const t of tabs.values()) t.watching = false;
     for (const c of clients) c.res.end();
+    remote?.close();
     server.close();
+    if (opts.embedded) return;
     try { fs.unlinkSync(watchInfoFile()); } catch { /* 이미 없음 */ }
     if (exit) setTimeout(() => process.exit(0), 400).unref();
   }

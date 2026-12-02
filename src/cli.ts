@@ -44,6 +44,8 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm status              슬롯 현황
   cdpm browser              설치된 브라우저 보기 (기본 Chrome. 다른 건 cdpm launch N --browser brave 처럼 슬롯별로)
   cdpm observe [슬롯...]    옵저버(관제 화면): 슬롯의 탭 화면을 한 페이지에서 실시간으로 보고 관리 (--cols N: 한 줄 칸 수, --interval 초: 화면 받는 간격 0.25·0.5·1·2·5·10·30, --stop: 끄기)
+  cdpm serve               이 PC 슬롯을 내 다른 PC(같은 Tailscale 계정)에서 쓰게 열기 (--slots 3-7: 일부만, --allow eval,upload: 막아 둔 기능 켜기)
+  cdpm remote              원격 슬롯을 쓸 수 있는 내 다른 PC 보기 (cdpm remote name <기기> <별명>: 별명 붙이기)
   cdpm statusline          상태줄용 한 줄 출력
   cdpm statusline-setup    Claude Code 상태줄에 슬롯 표시 켜기 (원래 설정은 백업)
   cdpm setup               상태줄 + CLAUDE.md 병렬 처리 규칙 + 전용 서브에이전트(cdpm-browser) 넣기 (MCP 서버가 처음 켜질 때 자동으로도 함). --allow-tools: 권한 허용 목록도
@@ -92,6 +94,79 @@ async function main(argv: string[]) {
     case 'mcp':
       await (await import('./index.js')).startServer();
       return; // 서버는 계속 돈다
+    case 'serve': {
+      const { startServe, parseSlotSet } = await import('./remote/serve.js');
+      const { SERVE_DENY } = await import('./remote/wrap.js');
+      const opt = (name: string) => {
+        const i = rest.indexOf(name);
+        if (i < 0) return undefined;
+        const v = rest[i + 1];
+        if (!v || v.startsWith('--')) throw new CdpmError(`${name} 뒤에 값을 적어 주세요.`);
+        return v;
+      };
+      const slotSpec = opt('--slots');
+      const allowSpec = opt('--allow');
+      const allow = new Set((allowSpec ?? '').split(',').map((x) => x.trim()).filter(Boolean));
+      const known = Object.values(SERVE_DENY);
+      for (const a of allow) if (!known.includes(a)) throw new CdpmError(`--allow 에 쓸 수 있는 것: ${known.join(', ')} (받은 값: ${a})`);
+      const port = opt('--port') ? Number(opt('--port')) : undefined;
+      const policy = { slots: slotSpec ? parseSlotSet(slotSpec) : null, allow };
+      const srv = await startServe({ policy, port });
+      (await import('./index.js')).startBackground();
+      const shared = policy.slots ? [...policy.slots].sort((a, b) => a - b).join(', ') : '모두';
+      const off = known.filter((k) => !allow.has(k));
+      console.log([
+        `CDPM ${VERSION} 원격 슬롯 열림: ${srv.host}:${srv.port} (Tailscale 안에서만)`,
+        `- 같은 Tailscale 계정으로 로그인한 내 다른 PC만 들어올 수 있어요. 그 PC의 Claude에서 이 PC 슬롯을 "이름:번호"(예: office:3)로 써요.`,
+        `- 공유 슬롯: ${shared}${policy.slots ? '' : '  (일부만: --slots 3-7,9)'}`,
+        off.length ? `- 원격에서 막아 둔 기능: ${off.join(', ')}  (켜기: --allow ${off.join(',')})` : '- 막아 둔 기능 없음',
+        `- 받은 명령은 아래에 찍혀요. 끄려면 이 창에서 Ctrl+C.`,
+      ].join('\n'));
+      const stop = async () => {
+        await srv.close().catch(() => undefined);
+        process.exit(0);
+      };
+      process.on('SIGINT', stop);
+      process.on('SIGTERM', stop);
+      return; // 계속 돈다
+    }
+    case 'remote': {
+      const peers = await import('./remote/peers.js');
+      const ts = await import('./remote/tailscale.js');
+      if (rest[0] === 'name') {
+        const [, name, alias] = rest;
+        if (!name || !alias) throw new CdpmError('예: cdpm remote name desktop-ab12cd3 office   (지우기: cdpm remote name desktop-ab12cd3 --reset)');
+        if (alias === '--reset') {
+          peers.setAlias(name, null);
+          console.log(`${name}: 별명을 지웠어요.`);
+        } else {
+          if (!peers.ALIAS_RE.test(alias)) throw new CdpmError('별명은 영어 소문자로 시작하고 영어 소문자·숫자·- 만 (24자까지). 예: office');
+          peers.setAlias(name, alias);
+          console.log(`${name} → ${alias}  (이제 슬롯을 "${alias}:3" 처럼 써요)`);
+        }
+        break;
+      }
+      if (!ts.tailscaleCli()) {
+        console.log('Tailscale이 설치돼 있지 않아요. 원격 슬롯은 같은 Tailscale 계정으로 로그인한 PC끼리 써요: https://tailscale.com/download');
+        break;
+      }
+      const st = await ts.tailscaleStatus();
+      if (!st) {
+        console.log('Tailscale이 꺼져 있거나 로그인돼 있지 않아요.');
+        break;
+      }
+      const found = await peers.findRemotes(true);
+      const mine = st.peers.filter((p) => ts.sameUser(st, p.userId));
+      console.log(`이 PC: ${st.self.hostName} (${st.self.name})  (다른 PC에서 이 PC 슬롯을 쓰게 하려면 이 PC에서: cdpm serve)`);
+      if (!mine.length) console.log('같은 계정의 다른 기기가 없어요.');
+      for (const p of mine) {
+        const r = found.find((f) => f.name === p.name);
+        const state = r ? `cdpm serve 켜짐 (CDPM ${r.version}) → 슬롯 "${r.alias}:N"` : p.online ? 'cdpm serve 꺼짐' : '오프라인';
+        console.log(`  ${p.hostName.padEnd(22)} ${p.name.padEnd(18)} ${p.os.padEnd(8)} ${state}`);
+      }
+      console.log('\n별명 붙이기: cdpm remote name <기기 이름> <별명>   (예: cdpm remote name desktop-ab12cd3 office)');
+      break;
+    }
     case 'launch': {
       const headless = rest.includes('--headless');
       const incognito = rest.includes('--incognito');

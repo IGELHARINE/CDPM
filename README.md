@@ -4,7 +4,7 @@
 
 [한국어 README](README.ko.md)
 
-![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261202a)
+![CDPM: numbered Chrome slots for Claude Code agents](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/social-card@2x.png?v=20261202b)
 
 CDPM is an MCP server that keeps up to 99 Chrome instances ("slots") on fixed debugging ports and lets any number of Claude Code sessions and subagents drive them by number: *"open slot 3"*, *"log in on slot 1, then fill the form in slot 2"*. Each slot is an ordinary Chrome with its own profile, so logins stick between runs and the browser is the same one you would use by hand.
 
@@ -16,19 +16,28 @@ It grew out of running several Claude agents against logged-in web apps at once,
 
 Five agents on headless slots 2–6, one per slot, driven through the MCP server: a weather map, three.js 3D demos, Wikipedia, a map and GitHub. Chrome, Brave and Chromium side by side, slot 4 incognito. The Observer shows every slot live on one page, with each agent's last action on its tile. Screenshot from a real run.
 
-![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202a)
+![Five slots working in parallel, watched in the Observer](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/demo.png?v=20261202b)
 
 ## Observer
 
 `cdpm observe` shows every running slot live on one page: one row per slot, tabs in tab-strip order, a lit ★ on each window's front tab, and the agent's last action on every tile. Each tile is a glass card in its slot color, and the front tab of each window glows. Below, five slots during a real run (headless; Chrome, Brave and Chromium; slot 4 incognito). From the rail on the right, pick how often tiles update (0.25 s to 30 s, or `cdpm observe --interval 5`; longer intervals keep Chrome and the observer quieter) and the background (none, dots, wide dots, grids, crosses, diagonal, blueprint, slot glow or grain; default wide dots).
 
-![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202a)
+![Observer: five slots live on one page](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/observer.png?v=20261202b)
+
+## Remote slots (your other PCs, over Tailscale)
+
+Use the slots of your other PCs from here, from any network. Each PC needs [Tailscale](https://tailscale.com/download) signed in with the same account; then run `cdpm serve` on the PC whose slots you want to use.
+
+- Claude: slots on another PC are written `name:N` (e.g. `desktop-ab12cd3:5`, the PC's Tailscale name). They work like local slots: launch, navigate, read, click, subagents, messages. `browser_status` lists the reachable PCs and their slots. `cdpm remote` shows which of your devices run `cdpm serve`; `cdpm remote name desktop-ab12cd3 office` gives one a short name (`office:5`).
+- Observer: the device button at the top of the right rail shows the Tailscale state (signed in, signed out, not installed, not running, waiting for approval, ...) with a button to fix it (sign in, open Tailscale, install), and lists this PC plus every device running `cdpm serve`. Pick one and the observer shows and manages that PC's slots. Claude can switch it too: `cdpm observe --device <name|this> --cols 3 --interval 2 --bg grid` changes the open observer in place.
+- Security: Chrome's debugging port never leaves its PC; only CDPM tool calls travel. `cdpm serve` listens only on the PC's Tailscale address (100.x), checks on every request with Tailscale that the caller is a device of the same account (tagged and shared devices are refused), and rejects requests from web pages (Origin / Sec-Fetch headers, a required custom header, Host check). `browser_eval` and `browser_upload` are off for remote use unless that PC allows them (`cdpm serve --allow eval,upload`); `--slots 3-7` shares only some slots. Every remote command is printed in the `cdpm serve` window.
+- Windows: run `cdpm serve` in your own logged-in terminal (windowed slots open on that desktop). On a PC without an existing Node.js firewall rule, Windows may ask once to allow it on the private (Tailscale) network.
 
 ## Bot detection
 
 A slot is your regular Chrome, so sites see it as real Chrome. Driven by CDPM, a windowed slot passes the common automation checks: a major Korean ticket-booking site, bot.sannysoft.com, rebrowser bot-detector, BrowserScan, deviceandbrowserinfo, Fingerprint Pro, Cloudflare Turnstile and a Cloudflare challenge (tested 2026-11-30, Chrome 158). Full results: [docs/bot-detection.md](docs/bot-detection.md).
 
-![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261202a)
+![CDPM vs. bot detection](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/bot-tests.png?v=20261202b)
 
 ## What is different
 
@@ -243,7 +252,9 @@ cdpm pause <slot...> | --all       pause: stop all agent actions on the slot imm
 cdpm resume <slot...> | --all      resume: wake the waiting agents
 cdpm purge <slot>                  delete a closed slot's profile
 cdpm status | statusline
-cdpm observe [slots...] [--cols N] observer (live tab view and management; --port N, --stop to close)
+cdpm observe [slots...] [--cols N] observer (live tab view and management; --interval S, --bg KIND, --device NAME|this, --port N, --stop to close). With an observer open, changes it in place
+cdpm serve [--slots 3-7] [--allow eval,upload]  let your other PCs (same Tailscale account) use this PC's slots
+cdpm remote                        list your devices and which run cdpm serve (cdpm remote name <device> <short>: short name)
 cdpm statusline-setup              turn on the slot display in Claude Code's status line (backs up settings)
 ```
 
