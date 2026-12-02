@@ -310,6 +310,8 @@ function renderPc() {
 function selectPc(key) {
   if (key === pcSel) return;
   pcSel = key; pcState = key === 'local' ? 'ok' : 'connecting'; remember('pc', key);
+  // 슬롯 고르기(cdpm observe 1 2)는 그 기기의 번호라, 기기를 바꾸면 풀어서 그 기기 슬롯을 모두 보여 준다
+  if (pick.size) { pick = new Set(); history.replaceState(null, '', location.pathname); }
   slots = []; frames.clear(); known = null; big = null; render(); renderPc(); tell();
 }
 addEventListener('click', (e) => { const b = e.target.closest('#gate [data-pc]'); if (b) selectPc(b.dataset.pc); });

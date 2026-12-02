@@ -24,6 +24,8 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 
 내 다른 PC의 슬롯을 어느 네트워크에서든 여기서 씁니다. 각 PC에 [Tailscale](https://tailscale.com/download)을 깔고 같은 계정으로 로그인한 뒤, 슬롯을 쓰게 할 PC에서 `cdpm serve`를 켜 두면 됩니다.
 
+![옵저버에서 다른 PC를 골라 그 PC 슬롯 보기](https://raw.githubusercontent.com/IGELHARINE/CDPM/main/docs/media/remote.png?v=20261202d)
+
 - Claude: 다른 PC 슬롯은 `이름:번호`로 씁니다 (예: `desktop-ab12cd3:5`, 그 PC의 Tailscale 이름). 켜기·이동·읽기·클릭·서브에이전트·메시지 모두 내 슬롯과 같습니다. `browser_status`에 연결되는 PC와 그 슬롯이 나옵니다. `cdpm remote`로 내 기기 중 `cdpm serve`가 켜진 곳을 보고, `cdpm remote name desktop-ab12cd3 office`로 짧은 이름을 붙일 수 있습니다 (`office:5`).
 - 옵저버: 오른쪽 세로 줄 맨 위 기기 버튼에서 Tailscale 상태(로그인됨·로그아웃·미설치·꺼짐·승인 대기 등)와 고치는 버튼(로그인·Tailscale 열기·설치)을 보고, 이 PC와 `cdpm serve`가 켜진 기기를 고릅니다. 고르면 그 PC 슬롯을 보고 관리합니다. Claude도 바꿀 수 있습니다: `cdpm observe --device <이름|this> --cols 3 --interval 2 --bg grid`는 열린 옵저버를 그 자리에서 바꿉니다.
 - 보안: 크롬 디버깅 포트는 그 PC 밖으로 나가지 않고 CDPM 도구 호출만 오갑니다. `cdpm serve`는 그 PC의 Tailscale 주소(100.x)에서만 받고, 요청마다 Tailscale에 물어 같은 계정의 기기인지 확인합니다 (태그 기기·공유받은 남의 기기는 거절). 웹 페이지에서 온 요청은 막습니다 (Origin·Sec-Fetch 머리말, 전용 머리말 필수, Host 확인). `browser_eval`·`browser_upload`는 그 PC가 허락해야 원격에서 씁니다 (`cdpm serve --allow eval,upload`). `--slots 3-7`로 일부 슬롯만 공유할 수 있습니다. 받은 명령은 모두 기록됩니다 (`cdpm serve --log`).

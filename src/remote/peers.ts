@@ -83,13 +83,13 @@ async function hello(ip: string, timeoutMs = 1500): Promise<{ version: string; n
 
 let cache: { at: number; list: RemotePc[] } | undefined;
 
-/** 시험용: 이 주소들을 원격 PC로 본다 (Tailscale 없이). "name@127.0.0.1" */
+/** 시험·README 그림용: 이 주소들을 원격 PC로 본다 (Tailscale 없이). "name@127.0.0.1" 또는 "name@127.0.0.1@보여 줄 이름@OS" */
 function testPeers(): TsNode[] | null {
   const v = process.env.CDPM_TEST_REMOTES;
   if (!v) return null;
   return v.split(',').filter(Boolean).map((s) => {
-    const [name, ip] = s.split('@');
-    return { name, hostName: name, ips: [ip], online: true, userId: 'test', os: 'test' };
+    const [name, ip, shown, os] = s.split('@');
+    return { name, hostName: shown || name, ips: [ip], online: true, userId: 'test', os: os || '' };
   });
 }
 
@@ -108,7 +108,7 @@ export async function findRemotes(force = false): Promise<RemotePc[]> {
     const ip = p.ips.find((x) => isTailscaleIPv4(x) || x === '127.0.0.1');
     if (!ip) return null;
     const h = await hello(ip);
-    return h ? { name: p.name, alias: aliases[p.name] ?? p.name, hostName: p.hostName || p.name, ip, os: h.os || p.os, version: h.version, features: h.features, ...(h.pending ? { pending: h.pending } : {}) } : null;
+    return h ? { name: p.name, alias: aliases[p.name] ?? p.name, hostName: p.hostName || p.name, ip, os: (p.userId === 'test' && p.os) || h.os || p.os, version: h.version, features: h.features, ...(h.pending ? { pending: h.pending } : {}) } : null;
   }));
   const list = found.filter((x): x is RemotePc => !!x).sort((a, b) => a.alias.localeCompare(b.alias));
   cache = { at: Date.now(), list };
@@ -139,7 +139,7 @@ export async function pcOverview(): Promise<PcOverview> {
   const tp = testPeers();
   if (tp) {
     const found = await findRemotes();
-    return { tailscale: 'on', login: 'test', self: { name: 'this', hostName: 'This PC', os: process.platform }, pcs: tp.map((p) => { const r = found.find((f) => f.name === p.name); return { name: p.name, hostName: p.hostName, os: r?.os ?? '', online: true, serve: !!r, version: r?.version }; }) };
+    return { tailscale: 'on', login: process.env.CDPM_TEST_LOGIN || 'test', self: { name: 'this', hostName: process.env.CDPM_TEST_SELF_NAME || 'This PC', os: process.platform }, pcs: tp.map((p) => { const r = found.find((f) => f.name === p.name); return { name: p.name, hostName: p.hostName, os: p.os || r?.os || '', online: true, serve: !!r, version: r?.version, ...(r && !r.features.includes('observe') ? { old: true } : {}) }; }) };
   }
   const { tailscaleState } = await import('./tailscale.js');
   const ts = await tailscaleState();
