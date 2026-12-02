@@ -192,6 +192,19 @@ describe('원격 슬롯 (cdpm serve)', () => {
     await s.waitFor((e) => e.event === 'pcstate' && e.data.state === 'ok', 20_000, mark);
     await s.waitFor((e) => e.event === 'frame' && e.data.slot >= 1000, 20_000, mark);
 
+    // 그 PC가 신호 없이 멈추면(갑자기 꺼짐·네트워크 끊김) 오래 멈춘 화면에 머물지 않고 '연결 안 됨'으로 바뀐다 (윈도우는 프로세스 얼리기가 없어 건너뜀)
+    if (process.platform !== 'win32' && serve?.pid) {
+      mark = s.events.length;
+      process.kill(serve.pid, 'SIGSTOP');
+      try {
+        await s.waitFor((e) => e.event === 'pcstate' && e.data.state !== 'ok', 25_000, mark);
+      } finally {
+        process.kill(serve.pid, 'SIGCONT');
+      }
+      mark = s.events.length;
+      await s.waitFor((e) => e.event === 'pcstate' && e.data.state === 'ok', 25_000, mark);
+    }
+
     // Claude가 열린 옵저버를 바꾼다
     mark = s.events.length;
     execFileSync(process.execPath, [CLI, 'observe', '--port', String(OBS_PORT), '--no-open', '--device', 'this', '--cols', '2'], { env: LOCAL_ENV });

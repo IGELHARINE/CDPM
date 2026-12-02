@@ -70,7 +70,8 @@ export function parseRemoteSlot(v: unknown): { pc: string; slot: number } | null
   return m ? { pc: m[1].toLowerCase(), slot: Number(m[2]) } : null;
 }
 
-async function hello(ip: string, timeoutMs = 1500): Promise<{ version: string; name: string; os: string; features: string[]; pending?: string } | null> {
+/** 그 PC의 cdpm serve가 답하는지 (짧게 묻는다) */
+export async function hello(ip: string, timeoutMs = 1500): Promise<{ version: string; name: string; os: string; features: string[]; pending?: string } | null> {
   try {
     const res = await fetch(`http://${ip}:${SERVE_PORT}/cdpm/hello`, { headers: { [SERVE_HEADER]: '1' }, signal: AbortSignal.timeout(timeoutMs) });
     if (!res.ok) return null;

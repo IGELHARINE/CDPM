@@ -1,7 +1,7 @@
 // 옵저버(내 쪽)에 다른 PC의 슬롯을 섞어 보여 준다.
 // 원격 PC의 `cdpm serve`가 내보내는 옵저버 흐름(/observe/events)을 받아, 그 PC 슬롯에 이 옵저버 안에서만 쓰는 번호를 붙여 섞는다
 // (office 5번 → 1005). 관제 화면 페이지는 그 번호로 다루고, 누른 것(탭 닫기 등)은 원래 번호로 바꿔 그 PC에 넘긴다.
-import { findRemotes, SERVE_HEADER, SERVE_PORT, type RemotePc } from '../remote/peers.js';
+import { findRemotes, hello, SERVE_HEADER, SERVE_PORT, type RemotePc } from '../remote/peers.js';
 
 /** 원격 슬롯 번호 = PC 순번 × 1000 + 그 PC의 슬롯 번호 */
 const STEP = 1000;
@@ -80,11 +80,25 @@ export function remoteObserver(hooks: { onChange: () => void; onFrame: (no: numb
     link.ctrl = ctrl;
     const setState = (st: Link['state']) => { if (link.state !== st) { link.state = st; hooks.onChange(); } };
     if (link.state !== 'ok') setState('connecting');
+    // 그 PC가 갑자기 꺼지거나 네트워크가 끊기면 연결이 "끊겼다"는 신호 없이 조용해진다 (몇 분 동안 마지막 화면에 멈춰 있게 된다).
+    // 8초 넘게 아무것도 안 오면 그 PC에 짧게 물어보고, 2.5초 안에 답이 없으면 끊고 '연결 안 됨'으로 바꾼다.
+    let lastAt = Date.now(), probing = false, dead = false;
+    const watchdog = setInterval(() => {
+      if (probing || ctrl.signal.aborted || Date.now() - lastAt < 8000) return;
+      probing = true;
+      void hello(link.pc.ip, 2500).then((h) => {
+        probing = false;
+        if (h) lastAt = Date.now();
+        else if (link.ctrl === ctrl) { dead = true; ctrl.abort(); }
+      });
+    }, 3000);
+    watchdog.unref?.();
     try {
       const res = await fetch(`http://${link.pc.ip}:${SERVE_PORT}/observe/events`, { headers: { [SERVE_HEADER]: '1' }, signal: ctrl.signal });
       if (res.status === 404) { setState('old'); throw new Error('old'); }
       if (!res.ok || !res.body) throw new Error(`HTTP ${res.status}`);
       for await (const ev of sseEvents(res.body)) {
+        lastAt = Date.now();
         if (ev.event === 'hello') {
           setState('ok');
           link.id = (JSON.parse(ev.data) as { id?: string }).id;
@@ -101,11 +115,12 @@ export function remoteObserver(hooks: { onChange: () => void; onFrame: (no: numb
     } catch {
       // 끊김: 아래에서 정리하고 잠시 뒤 다시 붙는다
     }
+    clearInterval(watchdog);
     if (link.ctrl === ctrl) {
       link.ctrl = undefined;
       link.id = undefined;
       link.retryAt = Date.now() + 3000;
-      if (!ctrl.signal.aborted && link.state !== 'old') setState('unreachable');
+      if ((dead || !ctrl.signal.aborted) && link.state !== 'old') setState('unreachable');
       if (link.slots.length) {
         link.slots = [];
         hooks.onChange();

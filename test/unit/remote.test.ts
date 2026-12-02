@@ -1,9 +1,12 @@
 // 원격 슬롯: 표기 읽기, 호출 나누기, Tailscale 정보 읽기, 공유 슬롯 범위.
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { describe, it } from 'node:test';
 import { parseRemoteSlot, relabel } from '../../src/remote/peers.js';
 import { parseSlotSet } from '../../src/remote/serve.js';
-import { displayName, isTailscaleIPv4, nodeName, parseStatus, parseWhois } from '../../src/remote/tailscale.js';
+import { displayName, isTailscaleIPv4, nodeName, tailscaleCli, parseStatus, parseWhois } from '../../src/remote/tailscale.js';
 import { routeOf } from '../../src/remote/wrap.js';
 
 describe('원격 슬롯 표기', () => {
@@ -64,6 +67,22 @@ describe('Tailscale 정보', () => {
     assert.deepEqual(parseWhois({ Node: { Name: 'pc.t.ts.net.', User: 7 } }), { name: 'pc', userId: '7', tagged: false });
     assert.equal(parseWhois({ Node: { Name: 'srv.t.ts.net.', User: 9, Tags: ['tag:server'] } })!.tagged, true);
     assert.equal(parseWhois({}), null);
+  });
+
+  it('Tailscale을 나중에 깔아도 다시 찾는다 ("없다"를 기억하지 않음)', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cdpm-ts-'));
+    const fake = path.join(dir, 'tailscale');
+    const old = process.env.CDPM_TAILSCALE;
+    process.env.CDPM_TAILSCALE = fake;
+    try {
+      const before = tailscaleCli();
+      assert.ok(before !== fake, '아직 없음');
+      fs.writeFileSync(fake, '');
+      assert.equal(tailscaleCli(), fake, '깔고 나면 바로 찾음');
+    } finally {
+      if (old === undefined) delete process.env.CDPM_TAILSCALE; else process.env.CDPM_TAILSCALE = old;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('Tailscale 주소 범위 (100.64.0.0/10)', () => {

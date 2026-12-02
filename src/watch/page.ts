@@ -162,6 +162,7 @@ body.light .bg-cross { background-image: url("data:image/svg+xml;utf8,<svg xmlns
 #side .panel.pcp button b { font-size: 12.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #side .panel.pcp button small { font-size: 10.5px; color: var(--muted); }
 #side .panel.pcp button:disabled { opacity: .45; cursor: default; background: none; }
+#side .panel.pcp button.dim { opacity: .5; background: none; } #side .panel.pcp button.dim:hover { opacity: .8; background: color-mix(in srgb, var(--ink) 6%, transparent); }
 #side .pick .tsdot.wait { background: #f59e0b; }
 #gate { position: fixed; inset: 0 61px 0 0; display: none; align-items: center; justify-content: center; z-index: 15; pointer-events: none; }
 #gate.on { display: flex; }
@@ -203,6 +204,18 @@ body.light .bg-cross { background-image: url("data:image/svg+xml;utf8,<svg xmlns
 #menu .danger { color: #ff8a80; }
 #toast { position: fixed; left: 50%; top: 56px; transform: translateX(-50%); z-index: 70; background: var(--toastBg); color: var(--toastInk); padding: 7px 16px; border-radius: 999px; font-size: 12.5px; box-shadow: 0 10px 30px rgba(0,0,0,.4); opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 80vw; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #toast.on { opacity: 1; }
+#serveHint { position: fixed; right: 76px; bottom: 16px; z-index: 65; width: 330px; padding: 14px 14px 12px; border-radius: 14px; background: var(--pop); border: 1px solid var(--popLine); box-shadow: 0 18px 50px rgba(0,0,0,.45); color: var(--ink); display: none; }
+#serveHint.on { display: block; }
+#serveHint .h { display: flex; align-items: flex-start; gap: 9px; font-size: 13px; font-weight: 650; line-height: 1.35; padding-right: 22px; }
+#serveHint .h svg { width: 17px; height: 17px; flex: none; color: #f59e0b; margin-top: 1px; }
+#serveHint .x { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 6px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 15px; }
+#serveHint .x:hover { background: color-mix(in srgb, var(--ink) 10%, transparent); color: var(--ink); }
+#serveHint .devs { margin: 8px 0 0 26px; display: flex; flex-wrap: wrap; gap: 5px; }
+#serveHint .devs span { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 6px; background: color-mix(in srgb, var(--ink) 8%, transparent); }
+#serveHint p { margin: 10px 0 6px 26px; font-size: 12px; color: var(--muted); line-height: 1.45; }
+#serveHint pre { margin: 0 0 0 26px; padding: 8px 10px; border-radius: 8px; background: color-mix(in srgb, var(--ink) 8%, transparent); font: 12px/1.6 ui-monospace, monospace; color: var(--ink); position: relative; white-space: pre; }
+#serveHint pre button { position: absolute; top: 6px; right: 6px; height: 22px; padding: 0 8px; border-radius: 6px; border: 1px solid var(--popLine); background: var(--pop); color: var(--ink); font-size: 11px; cursor: pointer; }
+#serveHint .foot { margin: 8px 0 0 26px; font-size: 11px; color: var(--muted); line-height: 1.45; }
 #ask { position: fixed; inset: 0; z-index: 65; background: var(--veil); display: none; align-items: center; justify-content: center; padding: 30px; }
 #ask.on { display: flex; }
 #ask .box { background: var(--pop); border: 1px solid var(--popLine); border-radius: 10px; padding: 18px 20px; width: min(520px, 100%); max-height: 100%; overflow: auto; }
@@ -284,8 +297,32 @@ function shortName(n) {
   if (latin && latin[0].length >= 2) return latin[0].slice(0, 4);
   return [...w].slice(0, /[가-힣]/.test(w) ? 2 : 4).join('');
 }
+// Tailscale에는 들어와 있지만 cdpm serve가 꺼져 있어 슬롯을 볼 수 없는 내 기기: 오른쪽 아래에 켜는 법을 알린다
+// (휴대폰처럼 CDPM을 돌릴 수 없는 기기는 빼고, 닫으면 그 기기들로는 다시 띄우지 않는다)
+const CAN_SERVE = /^(windows|macos)$/i;
+function renderServeHint(only) {
+  const el = $('serveHint'), o = pcs;
+  // only: Devices 판에서 흐린 기기를 눌렀을 때 그 기기 하나만 (닫아 둔 것과 상관없이 보여 준다)
+  if (!only && el.dataset.only && o && o.pcs.some((p) => p.name === el.dataset.only && !p.serve)) return;
+  el.dataset.only = only || '';
+  const need = o && o.tailscale === 'on' ? o.pcs.filter((p) => p.online && !p.serve && CAN_SERVE.test(p.os || '') && (!only || p.name === only)) : [];
+  const key = need.map((p) => p.name).sort().join(',');
+  let closed = ''; try { closed = localStorage.getItem('cdpm-watch-serveHintClosed') || ''; } catch {}
+  if (!need.length || (!only && key === closed)) { el.classList.remove('on'); el.dataset.only = ''; return; }
+  const many = need.length > 1;
+  el.innerHTML = '<button class="x" title="Dismiss">✕</button>'
+    + '<div class="h"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.3"/><path d="M8 4.8v3.8"/><circle cx="8" cy="11.2" r=".8" fill="currentColor" stroke="none"/></svg>'
+    + (many ? 'cdpm serve is off on ' + need.length + ' PCs' : 'cdpm serve is off on ' + esc(need[0].hostName)) + '</div>'
+    + (many ? '<div class="devs">' + need.map((p) => '<span>' + esc(p.hostName) + '</span>').join('') + '</div>' : '')
+    + '<p>Run on ' + (many ? 'each PC' : 'that PC') + ' to see its slots here:</p>'
+    + '<pre>npm i -g cdpm-mcp\\ncdpm serve<button data-copy>Copy</button></pre>';
+  el.classList.add('on');
+  el.querySelector('.x').onclick = () => { if (!only) { try { localStorage.setItem('cdpm-watch-serveHintClosed', key); } catch {} } el.dataset.only = ''; el.classList.remove('on'); };
+  el.querySelector('[data-copy]').onclick = () => navigator.clipboard.writeText('npm i -g cdpm-mcp\\ncdpm serve').then(() => toast('Copied'), () => toast('Copy failed'));
+}
 function renderPc() {
   const o = pcs; if (!o) return;
+  renderServeHint();
   const ts = o.tailscale === 'on', S = TS_STATE[o.tailscale] || TS_STATE.starting, cur = pcSel === 'local' ? o.local : o.pcs.find((p) => p.name === pcSel);
   $('tsDot').className = 'tsdot ' + (S.dot || '');
   $('pcVal').textContent = shortName(cur ? cur.hostName : pcSel);
@@ -299,11 +336,14 @@ function renderPc() {
     + (S.link ? '<a class="act" href="' + S.link[0] + '" target="_blank" rel="noopener">' + S.link[1] + ' →</a>' : '') + '</div>';
   html += '<div class="t">Devices</div><div class="g">' + row('local', o.local.hostName, 'This PC · ' + o.local.os + ' · ' + o.local.slots + ' slot' + (o.local.slots === 1 ? '' : 's'), true)
     // cdpm serve가 켜진 기기만 보여 준다 (꺼진 기기·오프라인 기기는 목록에 넣지 않는다)
-    + o.pcs.filter((p) => p.serve).map((p) => row(p.name, p.hostName, sub(p), !p.old)).join('');
+    // 같은 계정의 기기는 모두 보여 준다. cdpm serve가 켜진 것만 고를 수 있고, 나머지는 흐리게
+    // (serve가 꺼진 PC는 눌러서 켜는 법을 볼 수 있다. 오프라인 기기는 누를 수 없다)
+    // 휴대폰 등 CDPM을 못 돌리는 기기는 아예 넣지 않는다 (윈도우·맥만. serve가 켜진 기기는 무엇이든 넣는다)
+    + o.pcs.filter((p) => p.serve || CAN_SERVE.test(p.os || '')).map((p) => p.serve ? row(p.name, p.hostName, sub(p), !p.old) : (p.online && CAN_SERVE.test(p.os || '')) ? '<button class="dim" data-howto="' + esc(p.name) + '">' + PC_ICON + '<span><b>' + esc(p.hostName) + '</b><small>' + esc(sub(p)) + ' · how to turn on</small></span></button>' : row(p.name, p.hostName, sub(p), false)).join('');
   // 고른 기기가 목록에 없으면(로그아웃·기기 삭제 등) 그 칸도 흐리게 남겨 두어 무엇을 보고 있었는지 알게 한다
   if (pcSel !== 'local' && !cur) html += row(pcSel, pcSel, 'not available', false);
   html += '</div>';
-  html += '<div class="hint">' + (ts ? (o.pcs.some((p) => p.serve) ? 'Devices running <code>cdpm serve</code> appear here.' : 'No other device is running <code>cdpm serve</code>. Run it on a device signed in to ' + (o.login ? esc(o.login) : 'the same Tailscale account') + ' to manage its slots here.') : 'Other devices appear here once Tailscale is signed in on this PC and on them, with <code>cdpm serve</code> running there.') + '</div>';
+  html += '<div class="hint">' + (ts ? (o.pcs.some((p) => p.serve) ? 'Dimmed: <code>cdpm serve</code> off, or offline.' : 'No other device is running <code>cdpm serve</code>. Run it on a device signed in to ' + (o.login ? esc(o.login) : 'the same Tailscale account') + ' to manage its slots here.') : 'Other devices appear here once Tailscale is signed in on this PC and on them, with <code>cdpm serve</code> running there.') + '</div>';
   $('pcList').innerHTML = html;
   renderGate();
 }
@@ -549,6 +589,8 @@ $('side').onclick = (e) => {
     }, () => { w?.close(); toast('Sign-in failed'); }).finally(() => { tsb.disabled = false; tsb.textContent = label; });
     return;
   }
+  const how = e.target.closest('[data-howto]');
+  if (how) { renderServeHint(how.dataset.howto); return; }
   const pcb = e.target.closest('[data-pc]');
   if (pcb && !pcb.disabled) selectPc(pcb.dataset.pc);
   const bgb = e.target.closest('[data-bg]');
@@ -731,7 +773,7 @@ export function watchPage(token: string): string {
 <div id="body"><div id="view"></div>
   <div id="side"><button id="theme" class="pick" title="Light / dark"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg><b id="themeVal"></b></button><div style="position:relative"><button id="pcBtn" class="pick" data-pick="pc" title="Device" style="position:relative"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.8" y="2.3" width="12.4" height="8.7" rx="1.3"/><path d="M5.8 14h4.4M8 11v3" stroke-linecap="round"/></svg><i id="tsDot" class="tsdot"></i><b id="pcVal" class="pcv">…</b></button><div class="panel pcp" data-panel="pc" style="top:0"><div id="pcList"><div class="t">Devices</div><div class="hint">Loading…</div></div></div></div><div style="position:relative"><button class="pick" data-pick="c" title="Tiles per row"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.2"/></svg><b id="colsVal"></b></button><div class="panel" data-panel="c" style="top:0"><div class="t">Tiles per row</div><div class="g" style="grid-template-columns:repeat(5,auto)"><button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button><button data-c="5">5</button><button data-c="6">6</button><button data-c="7">7</button><button data-c="8">8</button><button data-c="9">9</button><button data-c="10">10</button></div></div></div><div style="position:relative"><button class="pick" data-pick="e" title="Update every"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.4 1.6"/></svg><b id="everyVal"></b></button><div class="panel" data-panel="e" style="top:0"><div class="t">Update every</div><div class="g" style="grid-template-columns:repeat(4,auto)"><button data-e="250">.25s</button><button data-e="500">.5s</button><button data-e="1000">1s</button><button data-e="2000">2s</button><button data-e="5000">5s</button><button data-e="10000">10s</button><button data-e="30000">30s</button></div></div></div><div style="position:relative"><button class="pick" data-pick="bg" title="Background"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.4"/><g fill="currentColor" stroke="none"><circle cx="5.3" cy="5.3" r=".9"/><circle cx="8" cy="5.3" r=".9"/><circle cx="10.7" cy="5.3" r=".9"/><circle cx="5.3" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="10.7" cy="8" r=".9"/><circle cx="5.3" cy="10.7" r=".9"/><circle cx="8" cy="10.7" r=".9"/><circle cx="10.7" cy="10.7" r=".9"/></g></svg><b id="bgVal" class="sm"></b></button><div class="panel bgp" data-panel="bg" style="top:0"><div class="t">Background</div><div class="g"><button data-bg="none"><i class="bg-none"></i><span>None</span></button><button data-bg="dots"><i class="bg-dots"></i><span>Dots</span></button><button data-bg="wide"><i class="bg-wide"></i><span>Wide dots</span></button><button data-bg="grid"><i class="bg-grid"></i><span>Grid</span></button><button data-bg="fine"><i class="bg-fine"></i><span>Fine grid</span></button><button data-bg="cross"><i class="bg-cross"></i><span>Crosses</span></button><button data-bg="diag"><i class="bg-diag"></i><span>Diagonal</span></button><button data-bg="blue"><i class="bg-blue"></i><span>Blueprint</span></button><button data-bg="glow"><i class="bg-glow"></i><span>Slot glow</span></button><button data-bg="grain"><i class="bg-grain"></i><span>Grain</span></button></div></div></div></div></div>
 <div id="state"></div><div id="gate"></div>
-<div id="menu"></div><div id="dock"></div><div id="toast"></div>
+<div id="menu"></div><div id="dock"></div><div id="toast"></div><div id="serveHint"></div>
 <div id="ask"><div class="box"></div></div>
 <script>${js}</script>
 </body></html>`;

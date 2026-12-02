@@ -26,13 +26,18 @@ const CANDIDATES = process.platform === 'win32'
     ? ['/opt/homebrew/bin/tailscale', '/usr/local/bin/tailscale', '/Applications/Tailscale.app/Contents/MacOS/Tailscale']
     : ['/usr/bin/tailscale', '/usr/local/bin/tailscale', '/usr/sbin/tailscale'];
 
-let cliPath: string | null | undefined;
+let cliPath: string | null = null;
 
-/** tailscale 실행 파일. 없으면 null. CDPM_TAILSCALE로 직접 지정할 수 있다. */
+/**
+ * tailscale 실행 파일. 없으면 null. CDPM_TAILSCALE로 직접 지정할 수 있다.
+ * 찾은 경로만 기억한다: "없다"를 기억하면, 옵저버·serve를 켜 둔 채 Tailscale을 깔았을 때 꺼질 때까지 계속 "미설치"로 보인다 (실제로 겪음).
+ * 기억한 경로가 사라지면(삭제·옮김) 다시 찾는다.
+ */
 export function tailscaleCli(): string | null {
-  if (cliPath !== undefined) return cliPath;
   const env = process.env.CDPM_TAILSCALE;
-  cliPath = env && fs.existsSync(env) ? env : CANDIDATES.find((p) => fs.existsSync(p)) ?? null;
+  if (env && fs.existsSync(env)) return (cliPath = env);
+  if (cliPath && fs.existsSync(cliPath)) return cliPath;
+  cliPath = CANDIDATES.find((p) => fs.existsSync(p)) ?? null;
   return cliPath;
 }
 
