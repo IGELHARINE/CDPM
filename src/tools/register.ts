@@ -194,7 +194,7 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
   if (isOutdated() && !outdatedTold.has(agent)) {
     if (outdatedTold.size > 500) outdatedTold.clear();
     outdatedTold.add(agent);
-    warnings.push(`CDPM was updated to ${installedVersion()} but this session still runs ${VERSION}. Browser control works as before; slot icons are left to sessions on the new version. Tell the user to reconnect CDPM in this session (/mcp → reconnect) to load the update.`);
+    warnings.push(`CDPM was updated to ${installedVersion()} but this session still runs ${VERSION}. Browser control works as before; slot icons are left to sessions on the new version. Tell the user to reconnect CDPM in this session (/mcp → reconnect) to load the update. Background CDPM servers on this PC (cdpm serve, the observer and its phone page) switch to the new version by themselves within a minute; if one still shows the old version, run \`cdpm serve\` / \`cdpm observe\` again. The user's other PCs (remote slots) run their own copy: update CDPM there too.`);
   }
   // 인쇄 미리보기 (탭 목록에는 안 넣는다). 어느 탭 것인지는 제목으로 맞춘다
   for (const p of await listPrintPreviews(slot).catch(() => [])) {

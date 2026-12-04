@@ -70,7 +70,7 @@ export async function serveCommand(rest: string[]): Promise<'running' | 'done'> 
     if (!running) { console.log('원격 슬롯 서버가 꺼져 있어요. 켜기: cdpm serve'); return 'done'; }
     console.log(describe(running));
     const disk = installedVersion();
-    if (disk && disk !== running.version) console.log(`- CDPM ${disk}이(가) 깔렸지만 서버는 아직 ${running.version}로 돌아요. cdpm serve를 다시 치면 새 버전으로 바뀌어요.`);
+    if (disk && disk !== running.version) console.log(`- CDPM ${disk}이(가) 깔렸고 서버는 아직 ${running.version}로 돌아요. 1분 안에 저절로 새 버전으로 바뀌어요 (바로 바꾸려면 cdpm serve).`);
     return 'done';
   }
   if (rest.includes('--log')) {
@@ -110,6 +110,17 @@ export async function serveCommand(rest: string[]): Promise<'running' | 'done'> 
       process.exit(0);
     };
     for (const sig of ['SIGINT', 'SIGTERM', 'SIGHUP'] as const) process.on(sig, () => void stop());
+    // CDPM을 업데이트하면(새 버전이 깔리면) 1분 안에 스스로 새 버전으로 바뀐다: 같은 설정으로 cdpm serve를 새 버전 파일로 띄우면
+    // 그쪽이 이 서버를 끄고 새로 켠다 (폰 관제도 새 버전 관제 서버로 넘어간다)
+    const upd = setInterval(() => {
+      const v = installedVersion();
+      if (!v || v === VERSION) return;
+      clearInterval(upd);
+      console.log(`[${new Date().toLocaleString()}] CDPM ${v}이(가) 깔려서 원격 슬롯 서버를 새 버전으로 바꿔요 (${VERSION} → ${v}).`);
+      const again = process.argv.slice(2).filter((a) => a !== '--run');
+      spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), ...again], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+    }, 60_000);
+    upd.unref();
     return 'running';
   }
 

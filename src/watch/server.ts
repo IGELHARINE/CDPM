@@ -23,7 +23,9 @@ import { forgetSlot, humanOn } from '../service.js';
 import { sweepForeign } from '../chrome/foreign.js';
 import { pidAlive, sleep } from '../util.js';
 import { colorOf, isValidSlot, portOf } from '../slots.js';
-import { VERSION } from '../version.js';
+import { installedVersion, VERSION } from '../version.js';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { moveTab, WATCH_AGENT, type MoveRequest } from './move.js';
 import { watchPage } from './page.js';
 import { isRemoteNo, remoteObserver, type ViewWish } from './remote.js';
@@ -750,6 +752,18 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
   };
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(wantPort, '127.0.0.1', resolve); });
   port = (server.address() as { port: number }).port;
+  // CDPM을 업데이트하면(새 버전이 깔리면) 이 관제 서버도 스스로 새 버전으로 바뀐다: 포트를 놓고, 새 버전을 띄우고, 끝난다.
+  // 열린 관제 화면은 서버가 바뀌면 저절로 새로고침한다. cdpm serve 안의 관제(embedded)는 serve가 통째로 바꾼다
+  const updateTimer = opts.embedded ? undefined : setInterval(() => {
+    const v = installedVersion();
+    if (!v || v === VERSION) return;
+    clearInterval(updateTimer);
+    close(false);
+    setTimeout(() => {
+      spawn(process.execPath, [fileURLToPath(new URL('../cli.js', import.meta.url)), 'observe', '--serve', '--port', String(port)], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      setTimeout(() => process.exit(0), 300).unref();
+    }, 500);
+  }, 60_000);
   // 다른 자동화 프로그램이 슬롯에 붙는지: 보는 사람이 없어도 3초마다 (한 번에 약 0.04초) (cdpm serve가 켜져 있으면 늘). 보이면 기록·운영체제 알림 후 관제 화면에 바로 알린다
   const foreignTimer = setInterval(() => {
     if (!slotsRunning()) return;
@@ -771,7 +785,7 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
     fs.writeFileSync(watchInfoFile(), JSON.stringify({ pid: process.pid, port, startedAt: new Date().toISOString(), ctl }), { mode: 0o600 });
   }
   function close(exit = true) {
-    clearInterval(timer); clearInterval(foreignTimer);
+    clearInterval(timer); clearInterval(foreignTimer); if (updateTimer) clearInterval(updateTimer);
     stopMacBubbles();
     stopWinTabs();
     for (const t of tabs.values()) t.watching = false;

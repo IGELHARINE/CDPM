@@ -71,7 +71,7 @@ export function updateNote(now = Date.now()): string | undefined {
   if (s.toldVersion === s.latest && s.toldAt && now - s.toldAt < TELL_EVERY_MS) return undefined;
   toldHere = true;
   writeState({ ...s, toldAt: now, toldVersion: s.latest });
-  return `[Update] CDPM ${s.latest} is available (this is ${VERSION}). Tell the user once, in one short line in their language: they can update with \`npm install -g cdpm-mcp@latest\` (or ask you to "update CDPM") and then reconnect CDPM (/mcp → reconnect). Don't update unless they ask.`;
+  return `[Update] CDPM ${s.latest} is available (this is ${VERSION}). Tell the user once, in one short line in their language: they can update with \`npm install -g cdpm-mcp@latest\` (or ask you to "update CDPM") and then reconnect CDPM (/mcp → reconnect); cdpm serve and the observer (including the phone page) switch to the new version by themselves within a minute, and other PCs with remote slots need the same update. Don't update unless they ask. When you do update: after installing, check \`cdpm serve --status\` and the observer show the new version.`;
 }
 
 /** 사람이 보는 한 줄 (cdpm status 등). 알림 기록은 건드리지 않는다. */

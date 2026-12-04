@@ -21,10 +21,14 @@ import { startWatchServer, WATCH_PORT, watchInfoFile } from './server.js';
 
 /** 떠 있는 관제 서버의 버전 (없으면 undefined) */
 async function aliveVersion(port: number): Promise<string | undefined> {
+  return (await alivePing(port))?.version;
+}
+/** 떠 있는 관제 서버의 버전과 프로세스 번호 */
+async function alivePing(port: number): Promise<{ version: string; pid?: number } | undefined> {
   try {
     const r = await fetch(`http://127.0.0.1:${port}/ping`, { signal: AbortSignal.timeout(800) });
-    const v = r.ok ? ((await r.json()) as { cdpmWatch?: string }).cdpmWatch : undefined;
-    return typeof v === 'string' ? v : undefined;
+    const j = r.ok ? ((await r.json()) as { cdpmWatch?: string; pid?: number }) : undefined;
+    return typeof j?.cdpmWatch === 'string' ? { version: j.cdpmWatch, ...(typeof j.pid === 'number' ? { pid: j.pid } : {}) } : undefined;
   } catch {
     return undefined;
   }
@@ -43,11 +47,13 @@ function openInBrowser(url: string) {
  */
 export async function ensureWatchServer(port = WATCH_PORT, want = VERSION): Promise<void> {
   // want: 떠 있어야 할 버전. cdpm serve는 디스크에 깔린 버전을 준다 (serve가 옛 버전으로 돌고 있어도 새 관제 서버를 끄지 않게)
-  const running = await aliveVersion(port);
-  if (running && running !== want) {
+  const ping = await alivePing(port);
+  if (ping && ping.version !== want) {
+    // 그 서버가 알려 준 프로세스 번호로 끈다 (watch.json은 다른 관제 서버 것일 수 있다: 예전 버전이 남아 포트를 쥐고 있던 일이 실제로 있었음)
+    try { if (ping.pid && ping.pid !== process.pid) process.kill(ping.pid); } catch { /* 이미 꺼짐 */ }
     try {
       const info = JSON.parse(fs.readFileSync(watchInfoFile(), 'utf8')) as { pid: number; port?: number };
-      if (!info.port || info.port === port) process.kill(info.pid);
+      if ((!info.port || info.port === port) && info.pid !== ping.pid) process.kill(info.pid);
     } catch { /* 이미 꺼짐 */ }
     for (let i = 0; i < 30 && (await alive(port)); i++) await new Promise((r) => setTimeout(r, 100));
   }

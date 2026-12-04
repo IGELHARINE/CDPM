@@ -47,7 +47,7 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm browser              설치된 브라우저 보기 (기본 Chrome. 다른 건 cdpm launch N --browser brave 처럼 슬롯별로)
   cdpm observe [슬롯...]    옵저버(관제 화면): 슬롯의 탭 화면을 한 페이지에서 실시간으로 보고 관리 (--cols N: 한 줄 칸 수, --interval 초: 화면 받는 간격 0.25·0.5·1·2·5·10·30, --stop: 끄기)
   cdpm serve               이 PC 슬롯을 내 다른 PC(같은 Tailscale 계정)에서 쓰게 창 없이 열기 (--slots 3-7: 일부만, --allow eval,upload: 막아 둔 기능 켜기,
-                           --stop: 끄기, --status: 상태, --log: 받은 명령 기록. 업데이트 뒤 다시 치면 새 버전으로 다시 켬.
+                           --stop: 끄기, --status: 상태, --log: 받은 명령 기록. 업데이트하면 1분 안에 저절로 새 버전으로 바뀜.
                            폰 등 내 다른 기기 브라우저로 옵저버 보기: Tailscale 주소:14900, --observe-port N|off)
   cdpm remote              원격 슬롯을 쓸 수 있는 내 다른 PC 보기 (cdpm remote name <기기> <별명>: 별명 붙이기)
   cdpm statusline          상태줄용 한 줄 출력

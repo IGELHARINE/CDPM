@@ -102,7 +102,7 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
   // 켜 둔 사이 이 PC의 CDPM이 업데이트되면 한 번 알린다 (그동안은 옛 코드 그대로 안전하게 계속 돈다. 다시 켜면 새 버전)
   let toldUpdate = false;
   const upd = setInterval(() => {
-    if (!toldUpdate && isOutdated()) { toldUpdate = true; log(`CDPM was updated to ${installedVersion()} on this PC. This server still runs ${VERSION}: run cdpm serve again to restart on the new version.`); }
+    if (!toldUpdate && isOutdated()) { toldUpdate = true; log(`CDPM was updated to ${installedVersion()} on this PC. This server (${VERSION}) switches to the new version by itself within a minute.`); }
   }, 30_000);
   upd.unref();
 

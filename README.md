@@ -176,6 +176,8 @@ Then restart Claude Code. From a clone: `git fetch origin && git reset --hard or
 
 Or just ask Claude: "update CDPM".
 
+Background servers (`cdpm serve` and the observer, including the phone page) switch to the newly installed version by themselves within a minute (open observer pages reload). Other PCs with remote slots run their own copy: update them too.
+
 CDPM checks once a day whether a newer version is on npm (it fetches only the version number of `cdpm-mcp`, nothing about you or your slots). When there is one, Claude mentions it once in a short line (at most once a day per version), and `cdpm status` shows it too. Turn it off with `"updateCheck": false` in `config.json` or `CDPM_NO_UPDATE_CHECK=1`.
 
 ### What happens automatically

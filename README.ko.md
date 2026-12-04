@@ -176,6 +176,8 @@ npm install -g cdpm-mcp@latest
 
 Claude에게는 "CDPM 업데이트해줘"라고 하면 됩니다.
 
+뒤에서 도는 `cdpm serve`와 옵저버(폰에서 보는 화면 포함)는 새 버전이 깔리면 1분 안에 스스로 새 버전으로 바뀝니다(열린 옵저버 화면은 저절로 새로고침). 원격 슬롯을 쓰는 다른 PC는 그 PC에서도 따로 업데이트해야 합니다.
+
 CDPM은 하루에 한 번 npm에 새 버전이 있는지 확인합니다 (`cdpm-mcp`의 버전 번호만 받고, 사용자·슬롯 정보는 보내지 않습니다). 새 버전이 있으면 Claude가 짧게 한 번 알려 주고(같은 버전은 하루에 한 번까지), `cdpm status`에도 나옵니다. 끄려면 `config.json`에 `"updateCheck": false` 또는 `CDPM_NO_UPDATE_CHECK=1`.
 
 ### 설치하면 자동으로 되는 것
