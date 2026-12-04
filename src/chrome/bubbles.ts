@@ -111,9 +111,9 @@ export async function pressBubble(b: Bubble, button: string): Promise<boolean> {
 }
 
 /** 머리말·기다리기에 쓰는 한 줄 안내. */
-export function bubbleLine(b: Bubble, d?: BubbleDetail): string {
+export function bubbleLine(b: { title: string }, d?: BubbleDetail): string {
   const what = d?.texts.filter((t) => t !== b.title).join(' / ');
   const buttons = d?.buttons.length ? ` Buttons: ${d.buttons.join(', ')}.` : '';
   return `Chrome permission bubble open: "${b.title}"${what ? ` (${what})` : ''}.${buttons} ` +
-    'It is browser UI (not in snapshot/screenshot; page tools can\'t click it) and the page may be stuck until it is answered. Press a button with browser_permission.';
+    'It is browser UI (not in snapshot/screenshot; page tools can\'t click it) and the page may be stuck until it is answered. If answering it is part of what the user asked (the site needs it to go on with that task), press the right button yourself with browser_permission without stopping to ask; never allow what the user declined or told you to block. Camera, microphone and location only when the task clearly needs them.';
 }

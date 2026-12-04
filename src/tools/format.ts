@@ -66,7 +66,7 @@ export function formatSlotStatus(slot: number, rec: SlotRecord, tabs: TabView[] 
   const mode = (rec.headless ? ' · headless' : '') + (rec.incognito ? ' · incognito' : '') + (rec.browser ? ` · ${rec.browser}` : '') + (rec.human ? ' · human input' : '');
   const lines = [`[Slot ${slot}] port ${portOf(slot)}${mode} · ${tabs ? `${tabs.length}` : '?'} tab(s) · launched by: ${rec.launchedBy ?? '(external)'} (${ago(rec.launchedAt)})`];
   if (rec.summary) lines.push(`  summary: ${rec.summary.agent} — ${rec.summary.text} (${ago(rec.summary.at)})`);
-  if (rec.foreign?.length) lines.push(`  [warning] another automation program was attached to this slot (${rec.foreign.map((f) => `${f.name}, ${ago(f.at)}`).join('; ')}): Chrome's download list 'Open' / 'Show in folder' may not work until this slot is restarted. Tell the user.`);
+  if (rec.foreign?.length) lines.push(`  [warning] another automation program was attached to this slot (${rec.foreign.map((f) => `${f.name}, ${ago(f.at)}`).join('; ')}): until this slot is restarted, some stealth may be off (sites may detect automation) and Chrome's download list 'Open' / 'Show in folder' may not work. Tell the user.`);
   if (tabs) lines.push(...tabLines(tabs, undefined, true).map((l) => `  ${l}`));
   return lines.join('\n');
 }

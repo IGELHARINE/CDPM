@@ -20,6 +20,7 @@ import { sendMessage } from '../registry/messages.js';
 import { withSlotLock } from '../registry/lock.js';
 import { readRegistry } from '../registry/store.js';
 import { forgetSlot, humanOn } from '../service.js';
+import { sweepForeign } from '../chrome/foreign.js';
 import { pidAlive, sleep } from '../util.js';
 import { colorOf, isValidSlot, portOf } from '../slots.js';
 import { VERSION } from '../version.js';
@@ -112,6 +113,8 @@ interface SlotInfo {
   browser?: string;
   /** 휴먼 입력 슬롯 (슬롯 번호 아래 "human" 표시) */
   human?: boolean;
+  /** CDPM이 아닌 자동화 프로그램이 이 슬롯에 붙은 기록 (다시 켤 때까지) */
+  foreign?: { name: string; at: string }[];
   tabs: TabInfo[];
   /** 이 슬롯을 켠 그 한 번을 가리키는 값 (켠 시각). 다시 켜면 바뀐다: 관제 화면이 '옵저버 끔'을 이번 실행에만 묶는 데 쓴다 */
   run?: string;
@@ -411,7 +414,7 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
       } catch {
         pages = undefined;
       }
-      const info: SlotInfo = { no, color: colorOf(no), running: !!pages, ...(rec?.launchedAt ? { run: rec.launchedAt } : {}), headless: rec?.headless, incognito: rec?.incognito, paused: rec?.paused, proxy: !!rec?.proxy, ...(rec?.browser ? { browser: rec.browser } : {}), ...(humanOn(rec) ? { human: true } : {}), tabs: [] };
+      const info: SlotInfo = { no, color: colorOf(no), running: !!pages, ...(rec?.launchedAt ? { run: rec.launchedAt } : {}), headless: rec?.headless, incognito: rec?.incognito, paused: rec?.paused, proxy: !!rec?.proxy, ...(rec?.browser ? { browser: rec.browser } : {}), ...(humanOn(rec) ? { human: true } : {}), ...(rec?.foreign?.length ? { foreign: rec.foreign.map((f) => ({ name: f.name, at: f.at })) } : {}), tabs: [] };
       // 인쇄 창은 탭이 아니라 따로 잡히는 대상이다 (어느 탭 것인지 Chrome이 알려 주지 않는다). 따로 한 칸으로 보여 준다
       const printIds = new Set(prints.map((x) => x.id));
       for (const p of [...(pages ?? []), ...(pages ? prints : [])]) {
@@ -747,6 +750,11 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
   };
   await new Promise<void>((resolve, reject) => { server.once('error', reject); server.listen(wantPort, '127.0.0.1', resolve); });
   port = (server.address() as { port: number }).port;
+  // 다른 자동화 프로그램이 슬롯에 붙는지: 보는 사람이 없어도 3초마다 (한 번에 약 0.04초) (cdpm serve가 켜져 있으면 늘). 보이면 기록·운영체제 알림 후 관제 화면에 바로 알린다
+  const foreignTimer = setInterval(() => {
+    if (!slotsRunning()) return;
+    void sweepForeign().then((any) => { if (any && clients.size) void scan().catch(() => undefined); }, () => undefined);
+  }, 3_000);
   const timer = setInterval(() => {
     // 아무도 안 보고(보는 사람이 없으면 탭에 붙지도 않는다) 켜진 슬롯도 없이 10분이 지나면 스스로 끝낸다.
     // 슬롯이 켜져 있는 동안은 끄지 않는다: 잠깐 다른 화면을 보다 돌아왔을 때 관제 주소가 안 열리면 안 되니까.
@@ -763,7 +771,7 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
     fs.writeFileSync(watchInfoFile(), JSON.stringify({ pid: process.pid, port, startedAt: new Date().toISOString(), ctl }), { mode: 0o600 });
   }
   function close(exit = true) {
-    clearInterval(timer);
+    clearInterval(timer); clearInterval(foreignTimer);
     stopMacBubbles();
     stopWinTabs();
     for (const t of tabs.values()) t.watching = false;

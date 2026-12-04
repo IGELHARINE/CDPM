@@ -63,6 +63,25 @@ function tabs(pid) {
   }
   return out;
 }
+// 권한 요청 창의 버튼 누르기: 제목에 titlePart가 든(일반 창이 아닌) 창에서 이름이 button인 버튼을 AXPress
+function press(pid, titlePart, button) {
+  const found = [];
+  for (const w of kids($.AXUIElementCreateApplication(pid), 'AXWindows')) {
+    if (str(w, 'AXSubrole') === 'AXStandardWindow' || !str(w, 'AXTitle').includes(titlePart)) continue;
+    let hit = null;
+    const walk = (el, d) => {
+      if (d > 14 || hit) return;
+      for (const k of kids(el)) {
+        if (str(k, 'AXRole') === 'AXWebArea') continue;
+        if (str(k, 'AXRole') === 'AXButton') { const v = str(k, 'AXTitle') || str(k, 'AXDescription'); found.push(v); if (v === button) { hit = k; return; } }
+        walk(k, d + 1);
+      }
+    };
+    walk(w, 0);
+    if (hit) return { pressed: $.AXUIElementPerformAction(hit, $('AXPress')) === 0, buttons: found };
+  }
+  return { pressed: false, buttons: found };
+}
 function run() {
   const inp = $.NSFileHandle.fileHandleWithStandardInput, outp = $.NSFileHandle.fileHandleWithStandardOutput;
   const say = (s) => outp.writeData($(s + '\\n').dataUsingEncoding($.NSUTF8StringEncoding));
@@ -78,6 +97,7 @@ function run() {
     while ((i = buf.indexOf('\\n')) >= 0) {
       const line = buf.slice(0, i); buf = buf.slice(i + 1);
       if (!$.AXIsProcessTrusted()) { say(JSON.stringify({ trusted: false, windows: [], tabs: [] })); continue; }
+      if (line.startsWith('P ')) { let r = { pressed: false, buttons: [] }; try { const q = JSON.parse(line.slice(2)); r = press(q.pid, q.title, q.button); } catch (e) {} say(JSON.stringify({ trusted: true, windows: [], press: r })); continue; }
       if (line.startsWith('T ')) { let t = []; try { t = tabs(Number(line.slice(2))); } catch (e) {} say(JSON.stringify({ trusted: true, windows: [], tabs: t })); continue; }
       const windows = [];
       for (const p of line.split(',').map(Number).filter((n) => n > 0)) { try { windows.push(...read(p)); } catch (e) {} }
@@ -121,7 +141,7 @@ function start(): ChildProcessWithoutNullStreams | undefined {
 /** 탭 줄의 탭 하나: 제목과, 그 창에서 지금 선택된(앞에 있는) 탭인지 */
 export interface StripTab { t: string; s: boolean }
 
-type Answer = { trusted: boolean; windows: Omit<MacBubble, 'key'>[]; tabs?: StripTab[][] };
+type Answer = { trusted: boolean; windows: Omit<MacBubble, 'key'>[]; tabs?: StripTab[][]; press?: { pressed: boolean; buttons: string[] } };
 
 /** 프로세스 번호들(슬롯 Chrome 본체)에 떠 있는 일반 창이 아닌 창들. macOS가 아니면 늘 빈 목록. */
 export function macWindows(pids: number[]): Promise<Answer> {
@@ -159,6 +179,13 @@ export async function macPermissionBubbles(pids: number[], hostsOfPid: (pid: num
   return windows
     .filter((w) => w.title && hostsOfPid(w.pid).some((h) => w.title.includes(h)))
     .map((w) => ({ ...w, key: `${w.pid}:${w.title}` }));
+}
+
+/** 권한 요청 창의 버튼을 누른다 (접근성 권한이 없으면 trusted: false) */
+export async function macPressBubble(pid: number, title: string, button: string): Promise<{ trusted: boolean; pressed: boolean; buttons: string[] }> {
+  if (process.platform !== 'darwin') return { trusted: false, pressed: false, buttons: [] };
+  const a = await ask(`P ${JSON.stringify({ pid, title, button })}`);
+  return { trusted: a.trusted, pressed: !!a.press?.pressed, buttons: a.press?.buttons ?? [] };
 }
 
 /** 도우미를 끈다 (관제 서버가 끝날 때). */

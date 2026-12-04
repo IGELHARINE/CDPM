@@ -25,6 +25,12 @@ button { font: inherit; color: inherit; }
 /* 화면 위에 겹쳐 띄우지 않고 맨 위 한 줄을 차지한다 (탭 제목을 가리지 않게) */
 #state { order: -1; flex: none; text-align: center; color: #f59e0b; font-size: 12px; font-weight: 600; padding: 5px 12px; background: color-mix(in srgb, #f59e0b 12%, var(--bg)); border-bottom: 1px solid rgba(245,158,11,.35); }
 #state:empty { display: none; }
+#alert { order: -2; flex: none; display: flex; flex-direction: column; gap: 1px; }
+#alert:empty { display: none; }
+#alert .al { display: flex; align-items: flex-start; gap: 9px; color: #fff; font-size: 12.5px; line-height: 1.45; padding: 8px 14px; background: #dc2626; }
+#alert .al svg { width: 16px; height: 16px; flex: none; margin-top: 1px; }
+#alert .al b { font-weight: 700; } #alert .al .tx { flex: 1; }
+#alert .al button { flex: none; background: rgba(255,255,255,.18); color: #fff; border: 0; border-radius: 6px; padding: 2px 9px; font-size: 12px; cursor: pointer; }
 .opts { display: flex; gap: 4px; align-items: center; }
 .opts button { background: var(--panel); color: var(--ink); border: 1px solid var(--line); border-radius: 5px; padding: 3px 9px; cursor: pointer; }
 .opts button.on { border-color: #6b7fb3; color: #fff; background: #2a3550; }
@@ -82,7 +88,7 @@ button { font: inherit; color: inherit; }
 .panel .etg .sw::after { content: ""; position: absolute; left: 2px; top: 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; transition: left .15s; }
 .panel .etg.on .sw { background: #3b82f6; } .panel .etg.on .sw::after { left: 15px; }
 .panel .etg .l { font-size: 12.5px; color: var(--ink); font-weight: 600; } .panel .etg .s { display: block; font-size: 11px; color: var(--muted); font-weight: 400; margin-top: 2px; line-height: 1.4; }
-.ghead .fl.proxy svg { color: #38bdf8; } .ghead .fl.human svg { color: #f59e0b; } .ghead .fl.off svg { color: #6b7280; } .ghead .fl.pc { color: var(--ink); font-weight: 600; } .ghead .fl.pc svg { color: var(--c); }
+.ghead .fl.proxy svg { color: #38bdf8; } .ghead .fl.human svg { color: #f59e0b; } .ghead .fl.warn { color: #f87171; font-weight: 600; border-color: color-mix(in srgb, #ef4444 45%, transparent); background: color-mix(in srgb, #ef4444 12%, var(--bg)); cursor: pointer; } .ghead .fl.warn svg { color: #f87171; } .ghead .fl.warn:hover { background: color-mix(in srgb, #ef4444 22%, var(--bg)); } .ghead .fl.off svg { color: #6b7280; } .ghead .fl.pc { color: var(--ink); font-weight: 600; } .ghead .fl.pc svg { color: var(--c); }
 /* 접어 둔 슬롯: 숫자만 흐리게 남는다 (누르면 다시 펼친다) */
 /* 관제를 끈 슬롯: 번호를 회색으로 끄고, 칸 대신 짧은 안내만 (그 슬롯 탭에는 관제가 붙지 않는다) */
 .group.muted .num { filter: grayscale(1); opacity: .35; }
@@ -314,6 +320,10 @@ function showOnly(list) {
 }
 const remember = (k, v) => { try { localStorage.setItem('cdpm-watch-' + k, v); } catch {} };
 const recall = (k) => { try { return localStorage.getItem('cdpm-watch-' + k); } catch { return null; } };
+// 경고 띠(Dismiss)와 경고 칩(누르면 숨김)에서 숨긴 것 (이 브라우저에 기억)
+let dismissed = new Set(); try { dismissed = new Set(JSON.parse(recall('alertOff') || '[]')); } catch {}
+let warnOff = new Set(); try { warnOff = new Set(JSON.parse(recall('warnOff') || '[]')); } catch {}
+const warnKey = (s) => (s.foreign && s.foreign.length ? s.no + '@' + s.foreign.map((f) => f.at).join(',') : '');
 const EVERY = [250, 500, 1000, 2000, 5000, 10000, 30000];
 // 숨은 탭도 간격마다 찍기 (이 브라우저에 기억. 휴먼 슬롯은 켜도 숨은 탭을 찍지 않는다)
 let bgAll = recall('bgAll') === '1';
@@ -518,18 +528,21 @@ const FLAG_ICON = {
   incognito: '<svg viewBox="0 0 16 16" fill="currentColor"><path d="M3 7.2 4.4 3.3a1 1 0 0 1 1.2-.6L8 3.4l2.4-.7a1 1 0 0 1 1.2.6L13 7.2z"/><rect x="1.5" y="7.2" width="13" height="1.4" rx=".7"/><circle cx="5" cy="11.4" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/><circle cx="11" cy="11.4" r="2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 11.2h2" stroke="currentColor" stroke-width="1.2"/></svg>',
   proxy: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"/><path d="M2 8h12M8 2c2 2 2 10 0 12M8 2c-2 2-2 10 0 12"/></svg>',
   off: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M8 2v5"/><path d="M4.4 4.6a5 5 0 1 0 7.2 0"/></svg>',
+  warn: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.8v3.8"/><circle cx="8" cy="11.2" r=".55" fill="currentColor"/></svg>',
   human: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><circle cx="8" cy="5" r="2.6"/><path d="M3 14c.6-3 2.6-4.5 5-4.5s4.4 1.5 5 4.5"/></svg>',
 };
 const BROWSER_NAME = { chrome: 'Chrome', edge: 'Edge', chromium: 'Chromium', brave: 'Brave' };
 const logo = (b) => '<img alt="" src="' + (LOGOS[b] || LOGOS.chrome) + '">';
 function ghead(s) {
   const b = s.browser || 'chrome';
-  const flags = [['browser', logo(b), BROWSER_NAME[b] || b], ...(s.running ? [] : [['off', FLAG_ICON.off, 'off']]), ...(s.headless ? [['headless', FLAG_ICON.headless, 'headless']] : []), ...(s.incognito ? [['incognito', FLAG_ICON.incognito, 'incognito']] : []), ...(s.proxy ? [['proxy', FLAG_ICON.proxy, 'proxy']] : []), ...(s.human ? [['human', FLAG_ICON.human, 'human']] : [])];
-  return '<div class="ghead" data-s="' + s.no + '"><span class="num" style="--c:' + s.color + '" title="slot ' + labelOf(s.no) + (s.running ? ' · ' + s.tabs.length + ' tabs' : ' · off') + '">' + seg(numOf(s)) + '</span>' + flags.map(([k, ic, t]) => '<span class="fl ' + k + '">' + ic + t + '</span>').join('') + (s.paused ? '<span class="tag">PAUSED</span>' : '') + '</div>';
+  // 경고(다른 자동화 프로그램이 붙음)는 늘 맨 위. 누르면 이 브라우저에서 숨긴다 (새로 또 붙으면 다시 나온다)
+  const wk = warnKey(s);
+  const flags = [...(wk && !warnOff.has(wk) ? [['warn', FLAG_ICON.warn, 'Warning']] : []), ['browser', logo(b), BROWSER_NAME[b] || b], ...(s.running ? [] : [['off', FLAG_ICON.off, 'off']]), ...(s.headless ? [['headless', FLAG_ICON.headless, 'headless']] : []), ...(s.incognito ? [['incognito', FLAG_ICON.incognito, 'incognito']] : []), ...(s.proxy ? [['proxy', FLAG_ICON.proxy, 'proxy']] : []), ...(s.human ? [['human', FLAG_ICON.human, 'human']] : [])];
+  return '<div class="ghead" data-s="' + s.no + '"><span class="num" style="--c:' + s.color + '" title="slot ' + labelOf(s.no) + (s.running ? ' · ' + s.tabs.length + ' tabs' : ' · off') + '">' + seg(numOf(s)) + '</span>' + flags.map(([k, ic, t]) => '<span class="fl ' + k + '"' + (k === 'warn' ? ' data-unwarn="' + esc(wk) + '" title="Another automation tool attached to this slot. Click to hide."' : '') + '>' + ic + t + '</span>').join('') + (s.paused ? '<span class="tag">PAUSED</span>' : '') + '</div>';
 }
 // 칸 구성 (이게 같으면 칸을 다시 만들지 않는다)
 let drawnSig = '';
-const layoutSig = () => JSON.stringify([cols, big, [...muted], slots.map((s) => [s.no, s.running, !!s.paused, !!s.headless, !!s.incognito, !!s.proxy, !!s.human, s.browser || '', s.tabs.map((t) => t.targetId), (s.bubbles || []).map((b) => b.key + (b.texts ? '+' : ''))])]);
+const layoutSig = () => JSON.stringify([cols, big, [...muted], slots.map((s) => [s.no, s.running, !!s.paused, !!s.headless, !!s.incognito, !!s.proxy, !!s.human, (s.foreign || []).length, s.browser || '', s.tabs.map((t) => t.targetId), (s.bubbles || []).map((b) => b.key + (b.texts ? '+' : ''))])]);
 function patchCells() {
   for (const s of slots) for (const t of s.tabs) {
     const k = s.no + ':' + t.targetId, el = document.querySelector('.cell[data-k="' + k + '"]');
@@ -576,6 +589,23 @@ let resizeTimer; addEventListener('resize', () => { clearTimeout(resizeTimer); r
 // 관제 화면이 다른 탭·창 뒤로 가려지면 화면 받기를 쉬게 한다 (안 보는 동안 Chrome에 일을 시키지 않는다)
 document.addEventListener('visibilitychange', () => tell());
 
+// 다른 자동화 프로그램이 슬롯에 붙었다는 경고 (빨간 띠). 닫으면 그 건만 이 브라우저에서 다시 안 보인다 (다시 켜면 슬롯 기록에서 사라진다)
+function agoText(at) { const s = Math.max(0, Math.round((Date.now() - Date.parse(at)) / 1000)); return s < 60 ? 'just now' : s < 3600 ? Math.round(s / 60) + ' min ago' : Math.round(s / 3600) + ' h ago'; }
+function renderAlert() {
+  const items = [];
+  for (const s of slots) for (const f of s.foreign || []) { const k = s.no + '@' + f.at; if (!dismissed.has(k)) items.push([k, s, f]); }
+  if (!items.length) { $('alert').innerHTML = ''; return; }
+  const keys = esc(items.map((x) => x[0]).join(' '));
+  const tail = ' Stealth may be off and downloads may not open until restart.';
+  // 한 슬롯이면 그 슬롯만, 여러 슬롯이면 한 줄로 묶어 나열한다 (띠가 여러 줄 쌓이지 않게)
+  const slotsHit = [...new Set(items.map((x) => x[1].no))];
+  // 슬롯 ← 붙은 프로그램 (언제)
+  const head = '<b>Other automation tool attached:</b> ' + slotsHit.map((no) => '<b>Slot ' + esc(labelOf(no)) + '</b> ← ' + items.filter((x) => x[1].no === no).map((x) => esc(x[2].name)).join(', ') + ' (' + agoText(items.filter((x) => x[1].no === no).pop()[2].at) + ')').join(' · ') + '.';
+  $('alert').innerHTML = '<div class="al">' + FLAG_ICON.warn + '<span class="tx">' + head + tail + '</span><button data-dismiss="' + keys + '">Dismiss</button></div>';
+}
+document.addEventListener('click', (e) => { const w = e.target.closest('[data-unwarn]'); if (w) { e.stopPropagation(); warnOff.add(w.dataset.unwarn); remember('warnOff', JSON.stringify([...warnOff].slice(-50))); render(); return; } }, true);
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-dismiss]'); if (!b) return; for (const k of b.dataset.dismiss.split(' ')) dismissed.add(k); remember('alertOff', JSON.stringify([...dismissed].slice(-50))); renderAlert(); });
+
 // ── 서버에서 오는 것 ──
 let es;
 function connect() {
@@ -583,6 +613,7 @@ function connect() {
   es.addEventListener('hello', (e) => { clientId = JSON.parse(e.data).id; $('state').textContent = ''; tell(); });
   es.addEventListener('state', (e) => {
     slots = JSON.parse(e.data);
+    renderAlert();
     // 폰에서 크게 띄운 탭: 닫혔으면 닫고, 제목이 바뀌었으면 고친다
     if ($('full').classList.contains('on')) { const fk = $('full').dataset.k, fno = Number(fk.split(':')[0]), ft = (slots.find((x) => x.no === fno) || { tabs: [] }).tabs.find((x) => fno + ':' + x.targetId === fk); if (!ft) closeFull(); else { const tb = $('full').querySelector('.fh b'); if (tb) tb.textContent = ft.title || ft.url || 'New tab'; } }
     // 꺼졌거나 다시 켜진 슬롯의 '옵저버 끔'은 버린다 (다시 켜면 기본값: 보임)
@@ -884,7 +915,7 @@ export function watchPage(token: string): string {
 <body>
 <div id="body"><div id="view"></div>
   <div id="side"><button id="theme" class="pick" title="Light / dark"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.2" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M8 1.8a6.2 6.2 0 0 1 0 12.4z" fill="currentColor"/></svg><b id="themeVal"></b></button><div style="position:relative"><button id="pcBtn" class="pick" data-pick="pc" title="Device" style="position:relative"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"><rect x="1.8" y="2.3" width="12.4" height="8.7" rx="1.3"/><path d="M5.8 14h4.4M8 11v3" stroke-linecap="round"/></svg><i id="tsDot" class="tsdot"></i><b id="pcVal" class="pcv">…</b></button><div class="panel pcp" data-panel="pc" style="top:0"><div id="pcList"><div class="t">Devices</div><div class="hint">Loading…</div></div></div></div><div style="position:relative"><button class="pick" data-pick="c" title="Tiles per row"><svg viewBox="0 0 16 16" fill="currentColor"><rect x="1.5" y="1.5" width="5.5" height="5.5" rx="1.2"/><rect x="9" y="1.5" width="5.5" height="5.5" rx="1.2"/><rect x="1.5" y="9" width="5.5" height="5.5" rx="1.2"/><rect x="9" y="9" width="5.5" height="5.5" rx="1.2"/></svg><b id="colsVal"></b></button><div class="panel" data-panel="c" style="top:0"><div class="t">Tiles per row</div><div class="g" style="grid-template-columns:repeat(5,auto)"><button data-c="1">1</button><button data-c="2">2</button><button data-c="3">3</button><button data-c="4">4</button><button data-c="5">5</button><button data-c="6">6</button><button data-c="7">7</button><button data-c="8">8</button><button data-c="9">9</button><button data-c="10">10</button></div></div></div><div style="position:relative"><button class="pick" data-pick="e" title="Update every"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="6.2"/><path d="M8 4.5V8l2.4 1.6"/></svg><b id="everyVal"></b></button><div class="panel" data-panel="e" style="top:0"><div class="t">Update every</div><div class="g" style="grid-template-columns:repeat(4,auto)"><button data-e="250">.25s</button><button data-e="500">.5s</button><button data-e="1000">1s</button><button data-e="2000">2s</button><button data-e="5000">5s</button><button data-e="10000">10s</button><button data-e="30000">30s</button></div><div class="enote"><b>Front tabs</b> refresh at this interval. <b>Background tabs</b> refresh only when they change, when an agent acts on them, or while enlarged, so they stay idle and sites can\'t notice.</div><div class="etg" id="bgAll" role="switch" tabindex="0"><span class="sw"></span><span class="l">Background tabs too<span class="s">Capture them every interval as well. Sites may notice. Human-input slots never.</span></span></div></div></div><div style="position:relative"><button class="pick" data-pick="bg" title="Background"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.8" y="1.8" width="12.4" height="12.4" rx="2.4"/><g fill="currentColor" stroke="none"><circle cx="5.3" cy="5.3" r=".9"/><circle cx="8" cy="5.3" r=".9"/><circle cx="10.7" cy="5.3" r=".9"/><circle cx="5.3" cy="8" r=".9"/><circle cx="8" cy="8" r=".9"/><circle cx="10.7" cy="8" r=".9"/><circle cx="5.3" cy="10.7" r=".9"/><circle cx="8" cy="10.7" r=".9"/><circle cx="10.7" cy="10.7" r=".9"/></g></svg><b id="bgVal" class="sm"></b></button><div class="panel bgp" data-panel="bg" style="top:0"><div class="t">Background</div><div class="g"><button data-bg="none"><i class="bg-none"></i><span>None</span></button><button data-bg="dots"><i class="bg-dots"></i><span>Dots</span></button><button data-bg="wide"><i class="bg-wide"></i><span>Wide dots</span></button><button data-bg="grid"><i class="bg-grid"></i><span>Grid</span></button><button data-bg="fine"><i class="bg-fine"></i><span>Fine grid</span></button><button data-bg="cross"><i class="bg-cross"></i><span>Crosses</span></button><button data-bg="diag"><i class="bg-diag"></i><span>Diagonal</span></button><button data-bg="blue"><i class="bg-blue"></i><span>Blueprint</span></button><button data-bg="glow"><i class="bg-glow"></i><span>Slot glow</span></button><button data-bg="grain"><i class="bg-grain"></i><span>Grain</span></button></div></div></div></div></div>
-<div id="state"></div><div id="gate"></div>
+<div id="alert"></div><div id="state"></div><div id="gate"></div>
 <div id="full"></div><div id="menu"></div><div id="dock"></div><div id="toast"></div><div id="serveHint"></div>
 <div id="ask"><div class="box"></div></div>
 <script>${js}</script>

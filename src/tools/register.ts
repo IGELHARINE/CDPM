@@ -18,7 +18,8 @@ import { browserLabel } from '../chrome/finder.js';
 import { CdpmError } from '../errors.js';
 import { withFileLock, withSlotLock } from '../registry/lock.js';
 import { loadHumanState, saveHumanState } from '../page/human-state.js';
-import { foreignClients } from '../chrome/foreign.js';
+import { foreignClients, notifyForeign, recordForeign } from '../chrome/foreign.js';
+import { macPermissionBubbles, macPressBubble } from '../chrome/mac-bubbles.js';
 import { getSecret, redact, siteAllows, validSecretName } from '../secrets.js';
 import { paths } from '../paths.js';
 import { pausedInfo, pausedRefusal, pauseSlots, resumeSlots } from '../pause.js';
@@ -132,23 +133,18 @@ onAgentForgotten((agent) => {
 });
 
 /**
- * 슬롯 포트에 CDPM이 아닌 프로그램(다른 자동화 도구·스크립트)이 붙었는지 15초에 한 번 본다. 보이면 슬롯 기록에 남기고(다시 켤 때까지),
+ * 슬롯 포트에 CDPM이 아닌 프로그램(다른 자동화 도구·스크립트)이 붙었는지 3초에 한 번 본다. 보이면 슬롯 기록에 남기고(다시 켤 때까지),
  * 에이전트마다 한 번 경고한다: 그런 도구는 Chrome 자체를 바꿀 수 있다 (예: Playwright가 붙으면 다운로드 '열기'·'폴더 열기'가 다시 켤 때까지 먹통).
  */
 const foreignCheckedAt = new Map<number, number>();
 const foreignTold = new Set<string>();
 async function checkForeign(slot: number): Promise<void> {
-  if (Date.now() - (foreignCheckedAt.get(slot) ?? 0) < 15_000) return;
+  if (Date.now() - (foreignCheckedAt.get(slot) ?? 0) < 3_000) return;
   foreignCheckedAt.set(slot, Date.now());
   const list = await foreignClients(slot).catch(() => []);
   if (!list.length) return;
-  await updateRegistry((r) => {
-    const rec = r.slots[String(slot)];
-    if (!rec) return;
-    const seen = rec.foreign ?? [];
-    for (const f of list) if (!seen.some((x) => x.pid === f.pid)) seen.push({ ...f, at: nowIso() });
-    rec.foreign = seen.slice(-5);
-  }).catch(() => undefined);
+  // 처음 본 것만 운영체제 알림도 (관제 화면·cdpm serve가 먼저 봤으면 이미 알렸다)
+  for (const e of await recordForeign(slot, list)) notifyForeign(slot, e);
 }
 
 /** 이미 보여준 슬롯 알림 (슬롯:에이전트:시각) */
@@ -165,7 +161,7 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
     if (foreignTold.has(k)) continue;
     if (foreignTold.size > 500) foreignTold.clear();
     foreignTold.add(k);
-    warnings.push(`Another program (${f.name}, pid ${f.pid}) connected to slot ${slot}'s debugging port (${ago(f.at)}). Only CDPM should drive slots: other automation tools (Playwright, Puppeteer, CDP scripts) can change Chrome itself until the slot is restarted; e.g. the download list's 'Open' and 'Show in folder' stop working. ${readRegistry().slots[String(slot)]?.human ? ' This is a human-input slot: that program may also have sent non-human input.' : ''} Tell the user now (they may need to restart this slot). Never attach other tools to slots yourself.`);
+    warnings.push(`Another automation program (${f.name}, pid ${f.pid}) attached to slot ${slot}'s debugging port (${ago(f.at)}). Until this slot is restarted, some of CDPM's stealth may be off (sites may detect automation) and Chrome's download list 'Open' / 'Show in folder' may not work.${readRegistry().slots[String(slot)]?.human ? ' This is a human-input slot: that program may also have sent non-human input.' : ''} Tell the user now (they may want to restart this slot). Never attach other tools to slots yourself.`);
   }
   // 슬롯 알림(업데이트 때문에 다시 켬 등)은 에이전트마다 한 번 (10분 안)
   const notice = readRegistry().slots[String(slot)]?.notice;
@@ -185,6 +181,15 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
   }
   // Chrome 권한 요청 말풍선 (페이지 밖 브라우저 화면이라 스냅샷에 안 보인다)
   for (const b of permissionBubbles(slot, hostsOf(tabs.map((t) => t.url)))) warnings.push(bubbleLine(b, await bubbleDetail(b)));
+  // macOS: 손쉬운 사용 권한으로 그 슬롯 Chrome의 권한 요청 창을 읽는다 (권한이 없으면 아무것도 안 나옴)
+  if (process.platform === 'darwin') {
+    const rec = readRegistry().slots[String(slot)];
+    const hosts = hostsOf(tabs.map((t) => t.url));
+    if (rec?.pid && !rec.headless && hosts.length) {
+      const mb = await Promise.race([macPermissionBubbles([rec.pid], () => hosts).catch(() => []), sleep(1500).then(() => [])]);
+      for (const b of mb) warnings.push(bubbleLine(b, { texts: b.texts, buttons: b.buttons }));
+    }
+  }
   // CDPM이 업데이트됐는데 이 세션은 옛 코드로 돌고 있으면 한 번 알린다 (에이전트마다 한 번)
   if (isOutdated() && !outdatedTold.has(agent)) {
     if (outdatedTold.size > 500) outdatedTold.clear();
@@ -856,7 +861,7 @@ export function registerTools(server: McpServer) {
     title: 'Answer permission bubble',
     description: 'Lists or answers Chrome permission bubbles ("site wants to: access other apps and services on this device / show notifications / know your location…"). ' +
       'They are browser UI: not in snapshot/screenshot, page tools can\'t click them, and the page often waits until they are answered. The header warns when one is open. ' +
-      'Without button: shows the open bubbles with their exact button names. With button: presses that button (exact name as listed, e.g. "허용", "Allow", "Block", "Allow while visiting the site"). Windows, windowed slots only.',
+      'Without button: shows the open bubbles with their exact button names. With button: presses that button (exact name as listed, e.g. "허용", "Allow", "Block", "Allow while visiting the site"). When the bubble is part of what the user asked (the site needs it to go on), answer it yourself without asking; never allow what the user declined. Windowed slots on Windows and macOS (macOS needs Accessibility permission).',
     inputSchema: {
       slot: slotArg, agent: agentArg, multiSlot: multiSlotArg,
       button: z.string().optional().describe('Exact button name to press, as listed in the header or by calling without button'),
@@ -872,7 +877,27 @@ export function registerTools(server: McpServer) {
     if (button) markSlotUsed(me, slot);
     const tabs = await syncTabs(slot);
     const head = async () => header(slot, me, await syncTabs(slot).catch(() => tabs), { skipMessages: true });
-    if (process.platform !== 'win32') return textResult(`${await head()}\n---\nPermission bubbles can only be detected and answered on Windows.`, true);
+    if (process.platform === 'darwin') {
+      // macOS: 손쉬운 사용(접근성)으로 그 Chrome의 권한 요청 창을 읽고 버튼을 누른다
+      const rec = readRegistry().slots[String(slot)];
+      const hosts = hostsOf(tabs.map((t) => t.url));
+      if (!rec?.pid || rec.headless) return textResult(`${await head()}\n---\nPermission bubbles exist only in windowed slots.`, true);
+      const all = await macPermissionBubbles([rec.pid], () => hosts);
+      const list = site ? all.filter((b) => b.title.includes(site)) : all;
+      if (!list.length) return textResult(`${await head()}\n---\nNo Chrome permission bubble is open on slot ${slot}${site ? ` matching "${site}"` : ''} (macOS reads them with Accessibility permission; without it none are seen).`);
+      if (!button) return textResult(`${await head()}\n---\n${list.map((b) => `- ${bubbleLine(b, { texts: b.texts, buttons: b.buttons })}`).join('\n')}`);
+      if (list.length > 1) return textResult(`${await head()}\n---\n${list.length} bubbles are open; pass site to pick one: ${list.map((b) => `"${b.title}"`).join(', ')}`, true);
+      const b = list[0];
+      const r = await macPressBubble(rec.pid, b.title, button);
+      if (!r.trusted) return textResult(`${await head()}\n---\nmacOS Accessibility permission is needed to press it. Ask the user to allow it (System Settings → Privacy & Security → Accessibility) or to press "${button}" themselves.`, true);
+      if (!r.pressed) return textResult(`${await head()}\n---\nNo button named "${button}" in "${b.title}".${r.buttons.length ? ` Buttons: ${r.buttons.join(', ')}.` : ''}`, true);
+      let gone = false;
+      for (let i = 0; i < 10 && !gone; i++) { await sleep(100); gone = !(await macPermissionBubbles([rec.pid], () => hosts)).some((x) => x.title === b.title); }
+      const target = tabs.find((t) => hostsOf([t.url]).some((h) => b.title.includes(h)));
+      if (target) await recordAction(slot, target.targetId, me, `permission: ${button}`, undefined, !agent).catch(() => false);
+      return textResult(`${await head()}\n---\nPressed "${button}" on "${b.title}"${target ? ` (tab ${target.no} [${target.id}])` : ''}${gone ? '; the bubble closed.' : '; the bubble is still open (check again).'}`);
+    }
+    if (process.platform !== 'win32') return textResult(`${await head()}\n---\nPermission bubbles can only be detected and answered on Windows and macOS.`, true);
     const hosts = hostsOf(tabs.map((t) => t.url));
     const all = permissionBubbles(slot, hosts);
     const list = site ? all.filter((b) => b.title.includes(site)) : all;
@@ -1356,7 +1381,7 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
 - When a dialog (alert/confirm/prompt/beforeunload) appears, judge from its content and accept/dismiss it yourself with browser_dialog. Ask the user only when it confirms an irreversible action they didn't request (payment, deletion, etc.).
 - If a page opens Chrome's print dialog, the header warns; CDPM does not close it (that tab is frozen until a person does). Tell the user it is open and on which slot and tab, and wait. For a PDF use browser_pdf.
 - A result line starting with [signal] means CDPM saw bot detection, a block/challenge, or session recording on that site (passively, from network traffic). Tell the user in one short line (name the slot and tab). Only report it: block or evade nothing unless the user asks (then browser_block signals). browser_network telemetry: true gives the full analysis. A [tip] line after it is an option the user may not know (human input for that slot, or a proxy when blocked): mention it once in the same short message as a suggestion, and change nothing unless they ask.
-- Chrome permission bubbles ("site wants to access other apps and services on this device", notifications, location, camera, mic…) are browser UI the page can wait on; the header warns when one is open (Windows). Answer it yourself with browser_permission when the task needs it (e.g. a work site asking to reach a local app). Ask the user before allowing camera, microphone or location they didn't ask for.`;
+- Chrome permission bubbles ("site wants to access other apps and services on this device", notifications, location, camera, mic…) are browser UI the page can wait on; the header and the observer show when one is open (Windows and macOS). When answering it is part of what the user asked (the site needs it to go on with that task), press Allow yourself with browser_permission right away, without stopping to ask. Never allow what the user declined or told you to block. Ask before allowing camera, microphone or location the task doesn't clearly need.`;
 
 /** Claude Code가 아닌 클라이언트(Cursor, Claude Desktop 등)용: Agent 도구·run_in_background·cdpm-browser처럼 Claude Code에만 있는 말을 뺀다. */
 const GENERIC_PARALLEL = '- Different jobs on multiple slots (e.g. "open 3, one for Naver, one for Daum…", "log in on 1 and open another site on 2"): if the client supports subagents, hand each slot to one and run them in parallel (main only launches them with one browser_launch). ' +
