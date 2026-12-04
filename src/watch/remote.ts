@@ -35,6 +35,8 @@ export interface ViewWish {
   w?: number;
   bw?: number;
   every?: number;
+  /** 숨은 탭도 간격마다 찍기 (관제 화면 하나라도 켜면) */
+  bgAll?: boolean;
   skip: number[];
 }
 
@@ -182,7 +184,7 @@ export function remoteObserver(hooks: { onChange: () => void; onFrame: (no: numb
     if (!link.id) return;
     const mine = (no: number) => Math.floor(no / STEP) === link.index;
     const focus = w.focus && mine(Number(w.focus.split(':')[0])) ? `${Number(w.focus.split(':')[0]) % STEP}${w.focus.slice(w.focus.indexOf(':'))}` : undefined;
-    return post(link, '/api/view', { id: link.id, slots: [], focus, idle: w.idle, w: w.w, bw: w.bw, every: w.every, skip: w.skip.filter(mine).map((n) => n % STEP) }).catch(() => undefined);
+    return post(link, '/api/view', { id: link.id, slots: [], focus, idle: w.idle, w: w.w, bw: w.bw, every: w.every, bgAll: w.bgAll, skip: w.skip.filter(mine).map((n) => n % STEP) }).catch(() => undefined);
   }
 
   return {

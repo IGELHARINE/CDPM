@@ -1294,7 +1294,8 @@ async function typeChars(s: PageSession, text: string) {
   }
 }
 
-export async function type(s: PageSession, agent: string, ref: string, text: string, clear: boolean, submit: boolean, fast = false): Promise<string> {
+/** secret: 비밀 입력 (값은 결과에 쓰지 않는다). passwordOnly: 비밀번호 칸에만 */
+export async function type(s: PageSession, agent: string, ref: string, text: string, clear: boolean, submit: boolean, fast = false, secret?: { name: string; passwordOnly: boolean }): Promise<string> {
   await s.ensureNoDialog();
   const t = targetOf(s, agent, ref);
   const located = await locate(s, t);
@@ -1307,9 +1308,13 @@ export async function type(s: PageSession, agent: string, ref: string, text: str
       return submit ? msg + (await settleAfter(s, () => pressCombo(s, parseCombo('Enter')!))) : msg;
     }
     if (info.select) throw new CdpmError(`[${ref}] is a dropdown (<select>). Use browser_select.`);
+    if (secret && (info.dateType || (secret.passwordOnly && !(await callOn<boolean>(fs, obj, 'function () { return this instanceof HTMLInputElement && this.type === "password"; }').catch(() => false))))) {
+      throw new CdpmError(`Not typed: secret "${secret.name}" is not tied to a site, so it only goes into a password field, and [${ref}] isn't one. If this is the right field, ask the user to save it for this site: cdpm secret set ${secret.name} --site <host>.`);
+    }
     // 휴먼 입력으로 칠 수 없는 글자(다른 언어 입력기·이모지 등)가 있으면 칸을 건드리기 전에 멈추고 알린다
     if (s.human && !info.dateType) {
       const bad = unsupportedForHuman(text);
+      if (bad.length && secret) throw new CdpmError(`Not typed (human input): secret "${secret.name}" has characters that can't be typed like a person here (other-language input or emoji). Ask the user to type it by hand in the slot window, or turn human input off for this step.`);
       if (bad.length) throw new CdpmError(`Not typed (human input): ${bad.slice(0, 10).map((c) => JSON.stringify(c)).join(' ')} can't be typed like a person here (other-language input methods such as Japanese/Chinese, emoji and other symbols are not emulated). Tell the user this text needs those characters and ask how to proceed (type it by hand, or turn human input off for this step).`);
     }
     // 사이트가 만든 달력·시계 고르개: 칸은 읽기 전용이고 눌러서 연 뒤 날짜·시각을 누르는 방식 (치면 안 들어가고, 스크립트로 넣지도 않는다)
@@ -1367,7 +1372,7 @@ export async function type(s: PageSession, agent: string, ref: string, text: str
       const now = await callOn<string>(fs, obj, `function () { return ('value' in this && typeof this.value === 'string') ? this.value : (this.innerText || ''); }`);
       // 줄바꿈 표기(\r\n, 문단 사이 빈 줄)와 줄바꿈 없는 공백(nbsp)은 사이트가 바꿔도 같은 값으로 본다
       const norm = (v: string) => v.replace(/\r\n?/g, '\n').replace(/\n{2,}/g, '\n').replace(/\u00a0/g, ' ');
-      if (!norm(now).includes(norm(text))) warn = `\n${VALUE_MISMATCH} (now: ${JSON.stringify(now.slice(0, 100))}). The site may block or reformat input.`;
+      if (!norm(now).includes(norm(text))) warn = secret ? `\n${VALUE_MISMATCH} (secret "${secret.name}"; value not shown). The site may block or reformat input.` : `\n${VALUE_MISMATCH} (now: ${JSON.stringify(now.slice(0, 100))}). The site may block or reformat input.`;
     } else if (info.editable === 'none') {
       warn = `\n[warning] [${ref}] is not an input (${info.tag}); text was sent to the focused element. Check with a snapshot.`;
     }
@@ -1378,7 +1383,7 @@ export async function type(s: PageSession, agent: string, ref: string, text: str
     if (submit && mismatch) note = '\nNot submitted (Enter) because the value differs. Check it, then retype or submit with browser_press_key.';
     else if (submit) note = await settleAfter(s, () => pressCombo(s, parseCombo('Enter')!));
     warn += human;
-    return `Typed [${ref}] ${JSON.stringify(text)}${clear ? ' (cleared first)' : ''}${fast && !humanType ? ' (fast: inserted at once, no key events)' : fast ? ' (human input: typed key by key, fast ignored)' : ''}${submit && !mismatch ? ' + Enter' : ''}${warn}${note}`;
+    return `Typed [${ref}] ${secret ? `secret "${secret.name}" (${[...text].length} chars, value not shown)` : JSON.stringify(text)}${clear ? ' (cleared first)' : ''}${fast && !humanType ? ' (fast: inserted at once, no key events)' : fast ? ' (human input: typed key by key, fast ignored)' : ''}${submit && !mismatch ? ' + Enter' : ''}${warn}${note}`;
   } finally {
     await release(fs);
   }

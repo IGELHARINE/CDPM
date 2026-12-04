@@ -110,6 +110,8 @@ interface SlotInfo {
   proxy?: boolean;
   /** Chrome이 아닌 브라우저로 켠 슬롯이면 그 이름 (brave 등) */
   browser?: string;
+  /** 휴먼 입력 슬롯 (슬롯 번호 아래 "human" 표시) */
+  human?: boolean;
   tabs: TabInfo[];
   /** 이 슬롯을 켠 그 한 번을 가리키는 값 (켠 시각). 다시 켜면 바뀐다: 관제 화면이 '옵저버 끔'을 이번 실행에만 묶는 데 쓴다 */
   run?: string;
@@ -119,7 +121,7 @@ interface SlotInfo {
 
 interface Activity { at: string; slot: number; tab?: string; who: string; what: string; title?: string }
 
-interface Client { res: http.ServerResponse; slots: Set<number> | 'all'; /** 보고 있는 PC: 'local'(이 PC) 또는 다른 PC의 Tailscale 기기 이름 */ pc?: string; /** 마지막으로 알린 그 PC와의 연결 상태 */ pcState?: string; focus?: string; /** 관제 화면이 다른 탭 뒤에 가려져 안 보이는 중 (그동안은 화면을 받지 않는다) */ idle?: boolean; /** 관제 화면에서 접어 둔 슬롯 (탭 목록은 주고 화면은 받지 않는다) */ skip?: Set<number>; /** 화면 받는 간격(ms). 이 관제 화면이 고른 값 */ every?: number; /** 칸 하나, 크게 본 칸이 화면에서 차지하는 폭 (실제 픽셀) */ w?: number; bw?: number }
+interface Client { res: http.ServerResponse; slots: Set<number> | 'all'; /** 보고 있는 PC: 'local'(이 PC) 또는 다른 PC의 Tailscale 기기 이름 */ pc?: string; /** 마지막으로 알린 그 PC와의 연결 상태 */ pcState?: string; focus?: string; /** 관제 화면이 다른 탭 뒤에 가려져 안 보이는 중 (그동안은 화면을 받지 않는다) */ idle?: boolean; /** 관제 화면에서 접어 둔 슬롯 (탭 목록은 주고 화면은 받지 않는다) */ skip?: Set<number>; /** 화면 받는 간격(ms). 이 관제 화면이 고른 값 */ every?: number; /** 숨은 탭도 간격마다 찍기 */ bgAll?: boolean; /** 칸 하나, 크게 본 칸이 화면에서 차지하는 폭 (실제 픽셀) */ w?: number; bw?: number }
 
 /** embedded: cdpm serve 안에서 다른 PC에 화면을 내보내려고 띄운 옵저버 (watch.json을 쓰지 않고, 저절로 꺼지지 않고, 다른 PC 슬롯을 섞지 않는다) */
 export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?: boolean } = {}): Promise<{ port: number; token: string; close: (exit?: boolean) => void }> {
@@ -207,6 +209,7 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
     return {
       focus: cs.map((c) => c.focus).find((f) => !!f && isRemoteNo(Number(f.split(':')[0]))),
       idle: !cs.length || cs.every((c) => c.idle),
+      bgAll: cs.some((c) => !c.idle && c.bgAll),
       ...(ws.length ? { w: Math.max(...ws) } : {}), ...(bws.length ? { bw: Math.max(...bws) } : {}), ...(evs.length ? { every: Math.min(...evs) } : {}),
       skip,
     };
@@ -337,7 +340,9 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
         if (t.titleDirty && Date.now() - (t.titleShotAt ?? 0) > 30_000) { t.titleDirty = false; t.titleShotAt = Date.now(); t.dirty = true; }
         // 처음 찍기가 실패했으면(창이 최소화되어 있는 등) 10초 쉬었다 다시 한다
         const firstDue = !t.last && Date.now() - (t.failAt ?? 0) > 10_000;
-        if (big || firstDue || t.dirty) {
+        // 관제 화면에서 '숨은 탭도 간격마다'를 켰으면 간격마다 찍는다 (휴먼 슬롯은 위에서 이미 빠졌다)
+        const every = [...clients].some((c) => !c.idle && c.bgAll && sees(c, slot)) && Date.now() - (t.shotAt ?? 0) >= fastMs(slot);
+        if (big || firstDue || t.dirty || every) {
           if (t.dirty || !t.last) t.settleAt = [3000, 10_000, 30_000].map((ms) => Date.now() + ms);
           t.dirty = false;
           await shoot(big);
@@ -406,7 +411,7 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
       } catch {
         pages = undefined;
       }
-      const info: SlotInfo = { no, color: colorOf(no), running: !!pages, ...(rec?.launchedAt ? { run: rec.launchedAt } : {}), headless: rec?.headless, incognito: rec?.incognito, paused: rec?.paused, proxy: !!rec?.proxy, ...(rec?.browser ? { browser: rec.browser } : {}), tabs: [] };
+      const info: SlotInfo = { no, color: colorOf(no), running: !!pages, ...(rec?.launchedAt ? { run: rec.launchedAt } : {}), headless: rec?.headless, incognito: rec?.incognito, paused: rec?.paused, proxy: !!rec?.proxy, ...(rec?.browser ? { browser: rec.browser } : {}), ...(humanOn(rec) ? { human: true } : {}), tabs: [] };
       // 인쇄 창은 탭이 아니라 따로 잡히는 대상이다 (어느 탭 것인지 Chrome이 알려 주지 않는다). 따로 한 칸으로 보여 준다
       const printIds = new Set(prints.map((x) => x.id));
       for (const p of [...(pages ?? []), ...(pages ? prints : [])]) {
@@ -716,6 +721,7 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
           c.w = Number(body.w) > 0 ? Math.min(4000, Number(body.w)) : undefined;
           c.bw = Number(body.bw) > 0 ? Math.min(4000, Number(body.bw)) : undefined;
           c.every = EVERY_CHOICES.includes(Number(body.every)) ? Number(body.every) : undefined;
+          c.bgAll = body.bgAll === true;
           c.skip = new Set(Array.isArray(body.skip) ? body.skip.map(Number).filter(validNo) : []);
           // 가려져 있던 동안(또는 접어 둔 슬롯)은 화면을 보내지 않았으므로, 다시 보게 된 슬롯의 마지막 화면을 보내 준다
           for (const [key, t] of tabs) { const slot = Number(key.split(':')[0]); if (t.last && sees(c, slot)) c.res.write(`event: frame\ndata: ${JSON.stringify({ slot, id: t.targetId, data: t.last })}\n\n`); }

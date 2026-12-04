@@ -18,6 +18,8 @@ import { browserLabel } from '../chrome/finder.js';
 import { CdpmError } from '../errors.js';
 import { withFileLock, withSlotLock } from '../registry/lock.js';
 import { loadHumanState, saveHumanState } from '../page/human-state.js';
+import { foreignClients } from '../chrome/foreign.js';
+import { getSecret, redact, siteAllows, validSecretName } from '../secrets.js';
 import { paths } from '../paths.js';
 import { pausedInfo, pausedRefusal, pauseSlots, resumeSlots } from '../pause.js';
 import * as act from '../page/actions.js';
@@ -129,6 +131,26 @@ onAgentForgotten((agent) => {
   for (const m of [lastTabOf, lastTabList]) for (const k of m.keys()) if (k.endsWith(`:${agent}`)) m.delete(k);
 });
 
+/**
+ * 슬롯 포트에 CDPM이 아닌 프로그램(다른 자동화 도구·스크립트)이 붙었는지 15초에 한 번 본다. 보이면 슬롯 기록에 남기고(다시 켤 때까지),
+ * 에이전트마다 한 번 경고한다: 그런 도구는 Chrome 자체를 바꿀 수 있다 (예: Playwright가 붙으면 다운로드 '열기'·'폴더 열기'가 다시 켤 때까지 먹통).
+ */
+const foreignCheckedAt = new Map<number, number>();
+const foreignTold = new Set<string>();
+async function checkForeign(slot: number): Promise<void> {
+  if (Date.now() - (foreignCheckedAt.get(slot) ?? 0) < 15_000) return;
+  foreignCheckedAt.set(slot, Date.now());
+  const list = await foreignClients(slot).catch(() => []);
+  if (!list.length) return;
+  await updateRegistry((r) => {
+    const rec = r.slots[String(slot)];
+    if (!rec) return;
+    const seen = rec.foreign ?? [];
+    for (const f of list) if (!seen.some((x) => x.pid === f.pid)) seen.push({ ...f, at: nowIso() });
+    rec.foreign = seen.slice(-5);
+  }).catch(() => undefined);
+}
+
 /** 이미 보여준 슬롯 알림 (슬롯:에이전트:시각) */
 const shownNotices = new Set<string>();
 
@@ -136,6 +158,15 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
   touchAgent(agent);
   const messages = opts.skipMessages ? [] : await takeUnread(slot, agent).catch(() => []);
   const warnings = [...(opts.warnings ?? [])];
+  // 다른 자동화 도구가 슬롯에 붙었는지 (처음엔 잠깐만 기다리고, 늦으면 다음 결과에)
+  await Promise.race([checkForeign(slot), sleep(1500)]);
+  for (const f of readRegistry().slots[String(slot)]?.foreign ?? []) {
+    const k = `${slot}:${agent}:${f.pid}:${f.at}`;
+    if (foreignTold.has(k)) continue;
+    if (foreignTold.size > 500) foreignTold.clear();
+    foreignTold.add(k);
+    warnings.push(`Another program (${f.name}, pid ${f.pid}) connected to slot ${slot}'s debugging port (${ago(f.at)}). Only CDPM should drive slots: other automation tools (Playwright, Puppeteer, CDP scripts) can change Chrome itself until the slot is restarted; e.g. the download list's 'Open' and 'Show in folder' stop working. ${readRegistry().slots[String(slot)]?.human ? ' This is a human-input slot: that program may also have sent non-human input.' : ''} Tell the user now (they may need to restart this slot). Never attach other tools to slots yourself.`);
+  }
   // 슬롯 알림(업데이트 때문에 다시 켬 등)은 에이전트마다 한 번 (10분 안)
   const notice = readRegistry().slots[String(slot)]?.notice;
   if (notice && secondsSince(notice.at) < 600) {
@@ -434,6 +465,15 @@ function normalizePattern(p: string): string {
 }
 
 export function registerTools(server: McpServer) {
+  // 비밀 입력으로 한 번 쓴 값은 어느 도구 결과에도 나오지 않게 가린다 (페이지 글·네트워크 기록·오류 문구 등)
+  {
+    const orig = server.registerTool.bind(server) as (name: string, config: unknown, cb: (...a: any[]) => Promise<CallToolResult>) => unknown;
+    (server as any).registerTool = (name: string, config: unknown, cb: (...a: any[]) => Promise<CallToolResult>) => orig(name, config, async (...a: any[]) => {
+      const r = await cb(...a);
+      for (const c of r.content ?? []) if (c.type === 'text') (c as { text: string }).text = redact((c as { text: string }).text);
+      return r;
+    });
+  }
   // ---------- 슬롯·탭 ----------
   server.registerTool('browser_status', {
     title: 'Slot status',
@@ -930,11 +970,22 @@ export function registerTools(server: McpServer) {
       'fast=true inserts very long text at once without key events. Date/time inputs take their format (time "19:30", date "2026-10-08"): the value is set directly (change event isTrusted=false), or with human input on it is typed into the field with keys. ' +
       'A read-only field is usually a site calendar/clock picker: click it open and click the date/time instead.',
     inputSchema: {
-      slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, ref: z.string().describe('ref of the element to type into'), text: z.string().describe('Text to type'),
+      slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, ref: z.string().describe('ref of the element to type into'), text: z.string().optional().describe('Text to type (or secret instead)'),
+      secret: z.string().optional().describe('Instead of text: the name of a secret the user saved with \`cdpm secret set NAME\` (passwords and the like). CDPM types the value; it never appears in results or to you. A secret not tied to a site only goes into password fields'),
       clear: z.boolean().optional().describe('Clear existing content'), submit: z.boolean().optional().describe('Press Enter after'),
       fast: z.boolean().optional().describe('Very long text: insert at once without key events'), read: readArg, summary: summaryArg,
     },
-  }, async (args) => onTab(args, 'action', 'type', async (s, _tab, agent) => ({ text: await act.type(s, agent, args.ref, args.text, args.clear ?? false, args.submit ?? false, args.fast ?? false) })));
+  }, async (args) => {
+    if ((args.text === undefined) === (args.secret === undefined)) return textResult('Give either text or secret (one of them).', true);
+    return onTab(args, 'action', 'type', async (s, tab, agent) => {
+      if (args.secret === undefined) return { text: await act.type(s, agent, args.ref, args.text!, args.clear ?? false, args.submit ?? false, args.fast ?? false) };
+      const name = args.secret;
+      const sec = validSecretName(name) ? await getSecret(name) : undefined;
+      if (!sec) throw new CdpmError(`No secret named "${name}" on this PC. Ask the user to save it first: in a terminal run \`cdpm secret set ${name}\` (add --site <host> to tie it to one site). It asks for the value without showing it, so never ask them to paste the value into the chat.`);
+      if (!siteAllows(sec.site, tab.url)) throw new CdpmError(`Not typed: secret "${name}" is tied to ${sec.site}, but this tab is on ${shortUrl(tab.url)}.`);
+      return { text: await act.type(s, agent, args.ref, sec.value, args.clear ?? false, args.submit ?? false, args.fast ?? false, { name, passwordOnly: !sec.site }) };
+    });
+  });
 
   server.registerTool('browser_fill', {
     title: 'Fill form',
@@ -1287,6 +1338,7 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
   - Main: talks with the user, starts/stops slots (one browser_launch / browser_close), assigns slots and tasks to subagents (all in one message), merges results and reports to the user. Main does not navigate, read or operate slot pages.
   - Subagent: one slot only. Does everything: navigation, reading, typing, clicking, detecting completion of user login etc., writing its share of the output, and signaling other subagents if needed.
   - Simple jobs that need just one slot can be done by main directly.
+- Drive slots only with CDPM tools. Never attach another automation tool or script to a slot's debugging port (Playwright/Puppeteer connectOverCDP, chrome-remote-interface, raw CDP WebSocket, Selenium debuggerAddress): it can change Chrome itself until the slot restarts (Playwright switches the download manager, so the download list's 'Open' and 'Show in folder' stop working). On a human-input slot this matters even more: any other tool sends instant, non-human input and script actions that the human mode exists to avoid. Passwords and other secrets the user doesn't want shown go through CDPM too: ask the user to save it once with \`cdpm secret set NAME\` in a terminal (optionally --site <host>; never ask them to paste the value into the chat), then browser_type with secret: NAME. If CDPM still can't do a step, ask the user to do it by hand in the slot window.
 - One agent operates one slot. If the same agent operates another slot within 60s, CDPM refuses (viewing is fine; use multiSlot: true only for jobs that must operate several slots together).
 - Outputs (reports, HTML, etc.) are written by each subagent for its share; main only merges (main writing everything alone is the slowest step).
 - The header at the top of each result shows the slot's tabs, which tab ran, warnings and new messages. Check it every time to decide the next step.

@@ -42,6 +42,7 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm pause <슬롯...>      슬롯 멈추기: 에이전트의 조작을 바로 모두 막음 (--all: 떠 있는 모든 슬롯)
   cdpm resume <슬롯...>     다시 시작: 기다리던 에이전트를 바로 깨움 (--all: 멈춘 모든 슬롯)
   cdpm purge <슬롯>         꺼진 슬롯의 프로필(로그인 정보) 삭제
+  cdpm secret set <이름>    비밀 입력: 비밀번호 같은 값을 화면에 안 보이게 맡김 (--site 주소: 그 사이트에서만, --clipboard: 복사해 둔 값). Claude는 이름만 쓰고 값은 모름. list, rm <이름>
   cdpm status              슬롯 현황
   cdpm browser              설치된 브라우저 보기 (기본 Chrome. 다른 건 cdpm launch N --browser brave 처럼 슬롯별로)
   cdpm observe [슬롯...]    옵저버(관제 화면): 슬롯의 탭 화면을 한 페이지에서 실시간으로 보고 관리 (--cols N: 한 줄 칸 수, --interval 초: 화면 받는 간격 0.25·0.5·1·2·5·10·30, --stop: 끄기)
@@ -88,6 +89,25 @@ async function closeSlotLocked(slot: number) {
   for (let i = 0; pid && i < 50 && pidAlive(pid); i++) await sleep(100); // 프로세스가 완전히 끝날 때까지
   await forgetSlot(slot);
   console.log(`${slot}번: 종료했어요.`);
+}
+
+/** 터미널에서 글자를 보여 주지 않고 한 줄 받는다 */
+function readHidden(prompt: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    process.stdout.write(prompt);
+    const stdin = process.stdin;
+    stdin.setRawMode(true); stdin.resume(); stdin.setEncoding('utf8');
+    let v = '';
+    const done = (ok: boolean) => { stdin.setRawMode(false); stdin.pause(); stdin.removeListener('data', on); process.stdout.write('\n'); ok ? resolve(v) : reject(new CdpmError('취소했어요.')); };
+    const on = (ch: string) => {
+      for (const c of ch) {
+        if (c === '\r' || c === '\n') return done(true);
+        if (c === '\u0003') return done(false); // Ctrl+C
+        if (c === '\u007f' || c === '\b') v = v.slice(0, -1); else v += c;
+      }
+    };
+    stdin.on('data', on);
+  });
 }
 
 async function main(argv: string[]) {
@@ -285,6 +305,32 @@ async function main(argv: string[]) {
       if (rest.includes('--off')) console.log(a.removePermissions());
       else console.log(a.setupPermissions());
       break;
+    }
+    case 'secret': {
+      // 비밀 입력: 비밀번호 같은 값을 CDPM에 맡긴다 (Claude는 이름만 쓰고 값은 모른다)
+      const { setSecret, listSecrets, removeSecret, validSecretName } = await import('./secrets.js');
+      const [sub, name, ...more] = rest;
+      const site = more.includes('--site') ? more[more.indexOf('--site') + 1] : undefined;
+      if (sub === 'list' || !sub) {
+        const all = listSecrets();
+        console.log(all.length ? all.map((x) => `${x.name}${x.site ? `  (${x.site}에서만)` : '  (비밀번호 칸에만)'}  ${x.at.slice(0, 10)}`).join('\n') : '맡긴 비밀이 없어요. 넣기: cdpm secret set 이름 [--site 사이트주소]');
+        return;
+      }
+      if (!name || !validSecretName(name)) throw new CdpmError('이름을 주세요 (영문·숫자·._- 40자까지). 예: cdpm secret set cert-pw --site hometax.go.kr');
+      if (sub === 'rm' || sub === 'remove' || sub === 'delete') { console.log((await removeSecret(name)) ? `${name}: 지웠어요.` : `${name}: 없어요.`); return; }
+      if (sub !== 'set') throw new CdpmError('cdpm secret set 이름 [--site 주소] [--clipboard] | cdpm secret list | cdpm secret rm 이름');
+      let value: string;
+      if (more.includes('--clipboard')) {
+        const { execFileSync } = await import('node:child_process');
+        value = process.platform === 'win32' ? execFileSync('powershell.exe', ['-NoProfile', '-Command', 'Get-Clipboard -Raw'], { windowsHide: true }).toString().replace(/\r?\n$/, '') : execFileSync('pbpaste').toString();
+      } else if (process.stdin.isTTY) {
+        value = await readHidden(`${name} 값을 입력하고 Enter (화면에 안 보여요): `);
+      } else {
+        value = await new Promise<string>((r) => { let b = ''; process.stdin.on('data', (d) => (b += d)); process.stdin.on('end', () => r(b.replace(/\r?\n$/, ''))); });
+      }
+      await setSecret(name, value, site);
+      console.log(`${name}: 맡겼어요${site ? ` (${site}에서만 씀)` : ' (비밀번호 칸에만 씀)'}. Claude에게는 "비밀 ${name}으로 넣어줘"라고 하면 돼요. 값은 Claude에게도 결과에도 안 보여요.`);
+      return;
     }
     case '-v':
     case '--version':
