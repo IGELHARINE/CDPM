@@ -78,7 +78,7 @@ export async function attachSlot(slot: number, opts: { inLock?: boolean } = {}):
   if (actual !== undefined && actual !== pid) {
     pid = actual;
     await updateRegistry((r) => {
-      const s = (r.slots[String(slot)] ??= newSlotRecord(EXTERNAL, nowIso()));
+      const s = (r.slots[String(slot)] ??= { ...newSlotRecord(EXTERNAL, nowIso()), ...(humanSlots().has(slot) ? { human: true } : {}) });
       s.pid = actual;
     });
   } else if (!pid || !pidAlive(pid)) {
@@ -97,6 +97,46 @@ function portBusy(slot: number, detail: string) {
   return new CdpmError(`Slot ${slot} port ${portOf(slot)} is used by a non-Chrome program (${detail}). Close it or use another slot.`);
 }
 
+/** 휴먼 입력으로 정해 둔 슬롯들 (껐다 켜도 남는다: 다른 세션이 실수로 헤드리스로 켜거나 휴먼 없이 쓰지 않게) */
+export function humanSlots(): Set<number> {
+  try {
+    const j = JSON.parse(fs.readFileSync(paths.humanSlots(), 'utf8')) as { slots?: unknown };
+    return new Set(Array.isArray(j.slots) ? j.slots.filter((n): n is number => typeof n === 'number') : []);
+  } catch {
+    return new Set();
+  }
+}
+function saveHumanSlots(set: Set<number>) {
+  fs.mkdirSync(path.dirname(paths.humanSlots()), { recursive: true });
+  fs.writeFileSync(paths.humanSlots(), JSON.stringify({ slots: [...set].sort((a, b) => a - b) }, null, 2));
+}
+
+/**
+ * 슬롯의 휴먼 입력 켜기/끄기. 켜면 그 슬롯을 휴먼 슬롯으로 정해 두어 껐다 켜도 유지된다 (Chrome을 다시 켤 필요 없음).
+ * 헤드리스로 떠 있는 슬롯은 켜지 않는다 (사람이 쓰는 브라우저처럼 보일 수 없음. 시험용 환경 변수만 예외).
+ */
+export async function setSlotHuman(slot: number, on: boolean): Promise<boolean> {
+  let ok = true;
+  await updateRegistry((r) => {
+    const rec = r.slots[String(slot)];
+    if (!rec) { ok = !on; return; } // 꺼져 있는 슬롯도 '휴먼 슬롯 해제'는 된다
+    if (on && rec.headless && !process.env.CDPM_TEST_HUMAN_HEADLESS) { ok = false; return; }
+    if (on) rec.human = true;
+    else delete rec.human;
+  });
+  if (ok) {
+    const set = humanSlots();
+    if (on) set.add(slot); else set.delete(slot);
+    saveHumanSlots(set);
+  }
+  return ok;
+}
+
+/** 이 슬롯 기록이 휴먼 입력으로 움직여야 하는지 */
+export function humanOn(rec: { human?: boolean; headless?: boolean } | undefined): boolean {
+  return !!rec?.human && (!rec.headless || !!process.env.CDPM_TEST_HUMAN_HEADLESS);
+}
+
 /** 사용자가 켜라고 했을 때만 부른다. 이미 떠 있으면 붙기만 한다. */
 export function launchSlot(slot: number, agent: string, opts: LaunchOptions = {}): Promise<EnsureResult> {
   // 여러 세션이 같은 슬롯을 동시에 켜면 둘 다 "비어 있음"으로 보고 Chrome을 두 번 띄운다 → 슬롯 잠금 안에서 하나씩
@@ -106,6 +146,10 @@ export function launchSlot(slot: number, agent: string, opts: LaunchOptions = {}
 async function launchSlotLocked(slot: number, agent: string, opts: LaunchOptions): Promise<EnsureResult> {
   const p = await probeSure(slot);
   if (p.state === 'other') throw portBusy(slot, p.detail);
+  // 휴먼 슬롯으로 정해 둔 슬롯은 헤드리스로 켜지 않는다 (실수로 켜서 사람 아닌 입력이 나가지 않게)
+  if (p.state !== 'chrome' && opts.headless && humanSlots().has(slot) && !process.env.CDPM_TEST_HUMAN_HEADLESS) {
+    throw new CdpmError(`Slot ${slot} is set to human input, so it can't be started headless. Start it windowed, or turn human input off first (browser_launch human: false / cdpm launch ${slot} --human off).`);
+  }
   if (p.state === 'chrome') {
     await attachSlot(slot, { inLock: true });
     return { launched: false };
@@ -123,7 +167,7 @@ async function launchSlotLocked(slot: number, agent: string, opts: LaunchOptions
   // macOS만: Dock 아이콘을 슬롯 아이콘으로 (첫 빈 탭이 있을 때 그림을 그려 저장해 둔다)
   if (DOCK_SUPPORTED && !opts.headless) await applyDock(slot, pid);
   await updateRegistry((r) => {
-    r.slots[String(slot)] = { ...newSlotRecord(agent, nowIso(), pid), ...(opts.headless ? { headless: true } : {}), ...(opts.proxy ? { proxy: describeProxy(opts.proxy) } : {}), ...(opts.browser && opts.browser !== 'chrome' ? { browser: opts.browser } : {}), ...(opts.incognito ? { incognito: true, profileDir: launched.profile } : {}) };
+    r.slots[String(slot)] = { ...newSlotRecord(agent, nowIso(), pid), ...(!opts.headless && humanSlots().has(slot) ? { human: true } : {}), ...(opts.headless ? { headless: true } : {}), ...(opts.proxy ? { proxy: describeProxy(opts.proxy) } : {}), ...(opts.browser && opts.browser !== 'chrome' ? { browser: opts.browser } : {}), ...(opts.incognito ? { incognito: true, profileDir: launched.profile } : {}) };
   });
   // 처음 열린 탭을 지금(이 프로세스 안에서) 기록해야 "연 사람"이 실행한 에이전트로 남는다.
   await syncTabs(slot).catch(() => undefined);
@@ -238,6 +282,7 @@ export async function restartIfUpdated(slot: number, browser?: string): Promise<
       r.slots[String(slot)] = {
         ...newSlotRecord(rec?.launchedBy ?? EXTERNAL, nowIso(), pid),
         ...(rec?.headless ? { headless: true } : {}),
+        ...(rec?.human ? { human: true } : {}), // 휴먼 슬롯은 크롬 업데이트로 다시 켜도 휴먼 그대로
         ...(rec?.browser ? { browser: rec.browser } : {}),
         notice: { text, at: nowIso() },
       };
@@ -339,7 +384,7 @@ export async function syncTabs(slot: number): Promise<TabView[]> {
     || Object.values(slotRec.tabs).some(deadBlocks);
   if (changed) {
     slotRec = await updateRegistry((r) => {
-      const s = (r.slots[String(slot)] ??= newSlotRecord(EXTERNAL, nowIso()));
+      const s = (r.slots[String(slot)] ??= { ...newSlotRecord(EXTERNAL, nowIso()), ...(humanSlots().has(slot) ? { human: true } : {}) });
       for (const id of Object.keys(s.tabs)) if (!live.has(id)) delete s.tabs[id];
       // 규칙을 건 세션(프로세스)이 끝났으면 Chrome에서도 이미 풀린 규칙이다.
       for (const t of Object.values(s.tabs)) {

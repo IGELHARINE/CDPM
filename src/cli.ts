@@ -36,6 +36,7 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm launch --headless <슬롯...>   창 없이 실행
   cdpm launch 3 --incognito        시크릿으로 켜기: 빈 임시 프로필 (로그인·쿠키 없음, 끄면 모두 삭제. 평소 프로필은 그대로)
   cdpm launch 2 --browser brave     다른 크로미움 계열 브라우저로 켜기 (brave · edge · chromium, 기본 Chrome)
+  cdpm launch 4 --human            휴먼 입력: 마우스는 휘어진 길로, 스크롤은 휠로, 타자·클릭 박자는 무작위 (창 있는 슬롯만, 동작마다 조금 느려짐. 끄기: --human off)
   cdpm close <슬롯...>      슬롯 Chrome 정상 종료
   cdpm close --all         떠 있는 모든 슬롯 종료
   cdpm pause <슬롯...>      슬롯 멈추기: 에이전트의 조작을 바로 모두 막음 (--all: 떠 있는 모든 슬롯)
@@ -141,14 +142,17 @@ async function main(argv: string[]) {
     case 'launch': {
       const headless = rest.includes('--headless');
       const incognito = rest.includes('--incognito');
+      const hi = rest.indexOf('--human');
+      const humanOff = hi >= 0 && rest[hi + 1] === 'off';
+      const human = hi < 0 ? undefined : !humanOff;
       const bi = rest.indexOf('--browser');
       const raw = bi >= 0 ? rest[bi + 1] : undefined;
       if (bi >= 0 && !raw) throw new CdpmError('브라우저 이름을 적어 주세요. 예: cdpm launch 2 --browser brave');
       // 크로미움 계열이 아니면 여기서 오류. 대소문자 등을 표준 이름으로 맞춘다 ("Chrome" → chrome: 다른 프로필로 켜지지 않게)
       const browser = raw ? (await import('./chrome/finder.js')).browserKey(raw) : undefined;
       // --browser가 없으면(bi = -1) 첫 인자(슬롯 번호)를 빼면 안 된다 (예전: `cdpm launch 5`가 5를 버리고 가장 작은 빈 슬롯을 켰음)
-      const slotArgs = rest.filter((a, i) => a !== '--headless' && a !== '--incognito' && !(bi >= 0 && (i === bi || i === bi + 1)));
-      const { launchSlot, firstFreeSlot } = await lazy.service();
+      const slotArgs = rest.filter((a, i) => a !== '--headless' && a !== '--incognito' && a !== '--human' && !(humanOff && i === hi + 1) && !(bi >= 0 && (i === bi || i === bi + 1)));
+      const { launchSlot, firstFreeSlot, setSlotHuman } = await lazy.service();
       let slots = slotsFrom(slotArgs);
       if (!slots.length) {
         const free = await firstFreeSlot();
@@ -157,8 +161,11 @@ async function main(argv: string[]) {
       }
       // 여러 개를 한 번에 켜면 작은 번호부터 (작업표시줄에도 그 순서로 놓인다)
       for (const slot of [...new Set(slots)].sort((a, b) => a - b)) {
+        if (human === false) await setSlotHuman(slot, false); // 휴먼 슬롯 해제는 켜기 전에 (헤드리스로 켤 수 있게)
         const { launched } = await launchSlot(slot, CLI_AGENT, { headless, browser, incognito });
-        console.log(`${slot}번 (포트 ${portOf(slot)}): ${launched ? `${browser && browser !== 'chrome' ? browser + '로 ' : ''}${incognito ? '시크릿(빈 임시 프로필, 끄면 삭제)으로 ' : ''}${headless ? '헤드리스로 ' : ''}실행했어요` : '이미 떠 있어요'}.`);
+        const humanOk = human === undefined || await setSlotHuman(slot, human);
+        const humanNote = !humanOk && human ? ' 휴먼 입력은 창 없는(헤드리스) 슬롯에서는 켤 수 없어요. 끈 뒤 창으로 다시 켜 주세요.' : human === true ? ' 휴먼 입력 켬 (마우스는 휘어진 길로, 스크롤은 휠로. 동작마다 조금 느려져요).' : human === false ? ' 휴먼 입력 끔.' : '';
+        console.log(`${slot}번 (포트 ${portOf(slot)}): ${launched ? `${browser && browser !== 'chrome' ? browser + '로 ' : ''}${incognito ? '시크릿(빈 임시 프로필, 끄면 삭제)으로 ' : ''}${headless ? '헤드리스로 ' : ''}실행했어요` : '이미 떠 있어요'}.${humanNote}`);
       }
       break;
     }

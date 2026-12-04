@@ -54,10 +54,23 @@ export class PageSession {
   /** 에이전트별로 이 탭에서 마지막 조작을 시작한 시각 (browser_wait response가 그 뒤의 요청부터 찾는다) */
   readonly actionStartedAt = new Map<string, number>();
   lastUsed = Date.now();
+  /** 이 탭의 슬롯을 휴먼 입력(human: true)으로 켰는지. 조작 도구가 부를 때마다 슬롯 기록에서 채운다 */
+  human = false;
+  /** 휴먼 입력에서 마우스가 마지막으로 있던 자리 (다음 이동이 여기서 이어진다) */
+  mouse: { x: number; y: number } | undefined;
+  /** 휴먼 입력: 이 탭에서 누르는 버릇 (트랙패드 탭 / 꾹 누르기) */
+  pressStyle: 'tap' | 'click' | undefined;
+  /** 휴먼 입력: 지금 키보드 입력 언어 (한/영 전환 키를 누를지 정함) */
+  imeMode: 'en' | 'ko' = 'en';
+  /** 휴먼 입력: 칸에 열어 둔 한글 조합 글자 (사람처럼 따로 확정하지 않고 둔 것). 다음 클릭·키에서 끝난다 */
+  composing = '';
+  /** 에이전트가 마지막 스크린샷에서 본 화면 크기 (CSS px). 좌표 클릭 때 창 크기가 그 뒤 바뀌었는지 본다 */
+  seenView: { w: number; h: number } | undefined;
   /** 붙을 때 알림창 때문에 켜지 못한 기능 (탭이 응답하면 켠다) */
   private pendingEnable = false;
   private renderHolds = 0;
   private emulating = false;
+
   /** 멈춘 탭이 다시 응답하는지 지켜보는 중인지 */
   private livenessWatch = false;
   private chain: Promise<unknown> = Promise.resolve();
@@ -428,6 +441,7 @@ const connecting = new Map<string, Promise<PageSession>>();
 export function forgetSlotVisibility(slot: number) {
   for (const [key, s] of pageSessions) if (key.startsWith(`${slot}:`)) s.forgetVisibility();
 }
+
 
 /** 이 프로세스가 이 슬롯 Chrome에 열어 둔 연결이 아직 살아 있는지 (살아 있으면 Chrome도 떠 있다). */
 export function hasLiveBrowserConnection(slot: number): boolean {

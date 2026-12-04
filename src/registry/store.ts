@@ -47,6 +47,8 @@ export interface SlotRecord {
   proxy?: string;
   /** Chrome이 아닌 브라우저로 켰으면 그 이름 (brave 등). 없으면 Chrome */
   browser?: string;
+  /** 휴먼 입력: 마우스를 휘어진 길로 움직이고 휠로 스크롤하며 박자를 무작위로 (조금 느려짐) */
+  human?: boolean;
   /** 사용자가 멈춘 슬롯 (누가·언제). 있으면 조작 도구가 모두 거절된다 */
   paused?: Stamp;
   summary?: SummaryStamp;

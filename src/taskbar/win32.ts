@@ -25,6 +25,16 @@ export interface Win32 {
   getAppId(hwnd: unknown): string | undefined;
   setAppProps(hwnd: unknown, props: WindowAppProps): boolean;
   setWindowIcon(hwnd: unknown, iconPath: string): void;
+  /** 창을 화면 맨 앞(키보드 포커스)으로. 다른 프로그램이 앞에 있어도 되도록 Alt 키 눌림을 한 번 흘린다 (윈도우의 포그라운드 잠금 규칙) */
+  raise(hwnd: unknown): boolean;
+  /** 지금 화면 맨 앞(포그라운드) 창을 가진 프로세스 번호 */
+  foregroundPid(): number;
+  /**
+   * 휴먼 입력 휠: pid의 크롬 창이 맨 앞이면 그 창에 실제 마우스 휠 메시지(WM_MOUSEWHEEL)를 넣는다 (진짜 마우스 커서는 움직이지 않는다).
+   * 크롬이 실제 휠로 받아 부드러운 스크롤까지 사람 휠과 같아진다 (CDP 휠은 정밀 휠로 다뤄져 한 번에 이동: 실측).
+   * view: 페이지 보이는 칸의 CSS 크기와 배율, (x, y): 그 안의 CSS 좌표, notches: 칸 수(+면 아래로). 못 넣으면 false
+   */
+  postWheel(pid: number, view: { w: number; h: number; dpr: number }, x: number, y: number, notches: number): boolean;
 }
 
 let instance: Win32 | null | undefined;
@@ -66,6 +76,18 @@ function load(): Win32 {
   const LoadImageW = user32.func('void * __stdcall LoadImageW(void *inst, str16 name, uint32 type, int cx, int cy, uint32 flags)');
   const SendMessageTimeoutW = user32.func('intptr __stdcall SendMessageTimeoutW(void *hwnd, uint32 msg, uintptr w, void *l, uint32 flags, uint32 timeout, void *result)');
   const GetSystemMetrics = user32.func('int __stdcall GetSystemMetrics(int index)');
+  const SetForegroundWindow = user32.func('bool __stdcall SetForegroundWindow(void *hwnd)');
+  const GetForegroundWindow = user32.func('void * __stdcall GetForegroundWindow()');
+  const AttachThreadInput = user32.func('bool __stdcall AttachThreadInput(uint32 a, uint32 b, bool attach)');
+  const BringWindowToTop = user32.func('bool __stdcall BringWindowToTop(void *hwnd)');
+  const PostMessageW = user32.func('bool __stdcall PostMessageW(void *hwnd, uint32 msg, uintptr w, intptr l)');
+  const WRECT = koffi.struct('CDPM_WRECT', { left: 'int', top: 'int', right: 'int', bottom: 'int' });
+  const GetWindowRect = user32.func('bool __stdcall GetWindowRect(void *hwnd, _Out_ CDPM_WRECT *r)');
+  // 창 위치는 실제 화면 px로 받아야 휠 자리가 맞는다 (배율 125%·150% 화면). 이 스레드에서 잠깐만 켠다
+  let SetThreadDpiAwarenessContext: ((ctx: number | bigint) => number | bigint) | undefined;
+  try { SetThreadDpiAwarenessContext = user32.func('intptr __stdcall SetThreadDpiAwarenessContext(intptr ctx)'); } catch { /* 오래된 윈도우 */ }
+  const kernel32 = koffi.load('kernel32.dll');
+  const GetCurrentThreadId = kernel32.func('uint32 __stdcall GetCurrentThreadId()');
   const CoInitializeEx = ole32.func('long __stdcall CoInitializeEx(void *r, uint32 c)');
   const PropVariantClear = ole32.func('long __stdcall PropVariantClear(void *pv)');
   const SHGetPropertyStoreForWindow = shell32.func('long __stdcall SHGetPropertyStoreForWindow(void *hwnd, CDPM_GUID *riid, _Out_ void **ppv)');
@@ -100,6 +122,54 @@ function load(): Win32 {
   }
 
   return {
+    foregroundPid() {
+      const h = GetForegroundWindow();
+      if (!h) return 0;
+      const p = [0];
+      GetWindowThreadProcessId(h, p);
+      return p[0];
+    },
+
+    postWheel(pid, view, x, y, notches) {
+      const h = GetForegroundWindow();
+      if (!h || !notches) return false;
+      const p = [0];
+      GetWindowThreadProcessId(h, p);
+      if (p[0] !== pid) return false;
+      const r = { left: 0, top: 0, right: 0, bottom: 0 };
+      const prev = SetThreadDpiAwarenessContext?.(-4); // 모니터별 배율 인식(v2)
+      try {
+        if (!GetWindowRect(h, r)) return false;
+      } finally {
+        if (prev) SetThreadDpiAwarenessContext?.(prev);
+      }
+      // 보이는 칸: 창 아래쪽에 붙어 있고 좌우·아래 테두리 폭이 같다 (위에는 탭 줄·주소창)
+      // 좌우에 남는 폭이 창 테두리보다 크면(옆 패널·세로 탭·붙여 둔 개발자 도구) 보이는 칸 위치를 알 수 없으니 CDP 휠로
+      const spare = (r.right - r.left) - view.w * view.dpr;
+      if (spare < -2 || spare > 24 * view.dpr) return false;
+      const border = Math.max(0, spare / 2);
+      const sx = Math.round(r.left + border + x * view.dpr), sy = Math.round(r.bottom - border - view.h * view.dpr + y * view.dpr);
+      if (sx < r.left || sx > r.right || sy < r.top || sy > r.bottom) return false;
+      const delta = (-120 * notches) & 0xffff; // 아래로 굴리면 음수 (한 칸 120)
+      return PostMessageW(h, 0x020a /* WM_MOUSEWHEEL */, (delta << 16) >>> 0, ((sy & 0xffff) << 16) | (sx & 0xffff));
+    },
+
+    raise(hwnd) {
+      if (SetForegroundWindow(hwnd)) return true;
+      // 포그라운드 잠금 규칙 우회: 지금 맨 앞 창의 입력 스레드에 잠깐 붙어서 올린다 (다른 앱에 키를 보내지 않는다)
+      const fg = GetForegroundWindow();
+      const fgThread = fg ? GetWindowThreadProcessId(fg, [0]) : 0;
+      const me = GetCurrentThreadId();
+      const attached = fgThread && fgThread !== me ? AttachThreadInput(me, fgThread, true) : false;
+      try {
+        BringWindowToTop(hwnd);
+        SetForegroundWindow(hwnd);
+      } finally {
+        if (attached) AttachThreadInput(me, fgThread, false);
+      }
+      return koffi.address(GetForegroundWindow()) === koffi.address(hwnd);
+    },
+
     chromeWindowsOf(pid) {
       const found: unknown[] = [];
       const cb = koffi.register((hwnd: unknown) => {

@@ -16,14 +16,17 @@ import { describeProxy, parseProxy, type ProxySpec } from '../chrome/proxy.js';
 import { isClaudeCode } from '../client-info.js';
 import { browserLabel } from '../chrome/finder.js';
 import { CdpmError } from '../errors.js';
-import { withSlotLock } from '../registry/lock.js';
+import { withFileLock, withSlotLock } from '../registry/lock.js';
+import { loadHumanState, saveHumanState } from '../page/human-state.js';
+import { paths } from '../paths.js';
 import { pausedInfo, pausedRefusal, pauseSlots, resumeSlots } from '../pause.js';
 import * as act from '../page/actions.js';
 import { ancestorsOf, findLines, paginate, subtree, takeSnapshot } from '../page/snapshot.js';
 import { hasUnread, recentDelivered, sendMessage, takeUnread, waitUnread } from '../registry/messages.js';
 import { readRegistry, updateRegistry, type BlockStamp } from '../registry/store.js';
+import { mouseFromTabStrip } from '../page/human.js';
 import {
-  attachSlot, forgetSlot, freeSlots, launchSlot, liveSlots, markCreated, probeSure, ownershipWarnings, pickTab, recordAction, syncTabs,
+  attachSlot, forgetSlot, freeSlots, launchSlot, liveSlots, markCreated, probeSure, ownershipWarnings, pickTab, recordAction, setSlotHuman, humanOn, humanSlots, syncTabs,
   type TabKind, type TabView,
 } from '../service.js';
 import { MAX_SLOT, MIN_SLOT, PORT_BASE, portOf } from '../slots.js';
@@ -237,6 +240,7 @@ async function onTab(args: TabCall, kind: TabKind, action: string | null, fn: (s
     const warnings = kind === 'action' ? ownershipWarnings(tab, agent) : [];
     const before = new Set(tabs.map((t) => t.targetId));
     const session = await pageSession(slot, tab.targetId);
+    session.human = humanOn(readRegistry().slots[String(slot)]);
     if (kind === 'action') {
       markSlotUsed(agent, slot);
       session.actionStartedAt.set(agent, Date.now());
@@ -260,9 +264,35 @@ async function onTab(args: TabCall, kind: TabKind, action: string | null, fn: (s
         if (args.read && kind === 'action') r.text += await readAfter(session, agent, args.read);
         return r;
       };
-      const run = () => (render ? session.withRendering(exec) : exec());
+      // 휴먼 입력: 사람은 뒤에 숨은 탭이나 포커스 없는 창을 조작·확인할 수 없다 → 조작·캡처 전에 그 탭을 앞으로, 창을 실제 맨 앞(OS 포커스)으로 가져온다.
+      // 포커스를 흉내 내지 않는다. 창이 최소화돼 있거나 화면이 잠겨 앞으로 못 가져오면 하지 않고 멈춘다 (사용자 화면이 바뀐다)
+      // 휴먼 슬롯은 사람 하나(마우스·키보드 하나, 앞에 보이는 탭 하나)이므로 탭이 달라도 조작을 슬롯마다 하나씩 차례로 한다
+      // (같은 슬롯의 두 탭을 동시에 조작하면 서로 탭을 앞으로 빼앗고 마우스 길이 섞인다)
+      const humanTurn = session.human && (kind === 'action' || render) ? await humanQueue(slot) : undefined;
+      try {
+      // 요청 차단 규칙만 바꾸는 것은 화면 조작이 아니므로 창을 앞으로 가져오지 않는다
+      if (render && session.human && action !== 'select tab' && action !== 'block requests' && action !== 'unblock requests') {
+        const front = await act.humanBringToFront(session, await browserConnection(slot));
+        if (front.stopped) {
+          return textResult(`${await header(slot, agent, tabs, { skipMessages: true })}\n---\nStopped (human input): ${front.stopped} A person couldn't do this now, so nothing was done. Tell the user, then retry.`, true);
+        }
+        act.resetFrontWatch(slot);
+        if (front.switchedTab) {
+          // 사람은 위쪽 탭 줄을 눌러 탭을 바꿨으므로, 다음 마우스 움직임은 페이지 맨 위 가장자리에서 들어온다
+          const w = (await session.evaluate<number>('innerWidth', { timeoutMs: 2000 }).catch(() => undefined))?.value ?? 1200;
+          mouseFromTabStrip(session, w);
+          warnings.push(`Human input: brought tab ${tab.no} [${tab.id}] to the front first (a person can't act on or look at a background tab).`);
+        }
+        if (front.raisedWindow) warnings.push('Human input: brought the slot window to the front of the screen first (a person can only use the window in front).');
+        if (front.switchedTab || front.raisedWindow) await sleep(300 + Math.random() * 600); // 화면을 잠깐 보는 시간
+      }
+      // 휴먼 슬롯은 숨은 탭을 포커스 흉내로 그리지 않는다 (탭은 앞에서 실제로 보이고 있어야 한다)
+      const run = () => (render && !session.human ? session.withRendering(exec) : exec());
       // 조작은 탭마다 줄을 세워 하나씩 (같은 탭에 동시에 오면 서로 섞이지 않게)
       out = kind === 'action' || render ? await session.exclusive(run) : await run();
+      } finally {
+        humanTurn?.();
+      }
     } catch (e) {
       // 멈춤: 하던 조작을 그 자리에서 그만뒀다 → 어떻게 기다릴지 함께 알린다
       if (e instanceof act.PausedInterrupt) return textResult(`${e.message}\n${pausedRefusal(slot) ?? ''}`, true);
@@ -286,7 +316,7 @@ async function onTab(args: TabCall, kind: TabKind, action: string | null, fn: (s
     let host = '';
     try { host = new URL(now.url).hostname; } catch { /* about:blank 등 */ }
     const signal = host ? session.network.telemetry.takeNotice(siteOf(host)) : undefined;
-    if (signal) out.text += `\n${signal}`;
+    if (signal) out.text += `\n${signal}${signalTips(slot, siteOf(host), signal, session.human)}`;
     if (action && !session.dialog) {
       // 클릭 등으로 페이지가 전체 화면이 되면 사용자 창 상태가 바뀌므로 바로 해제한다.
       const fs = await session.evaluate<boolean>('(() => { if (!document.fullscreenElement) return false; document.exitFullscreen(); return true; })()', { timeoutMs: 1500 }).catch(() => undefined);
@@ -297,6 +327,53 @@ async function onTab(args: TabCall, kind: TabKind, action: string | null, fn: (s
     const head = tabs.length ? `${await header(slot, agent, tabs, { skipMessages: true }).catch(() => '')}\n---\n` : '';
     return textResult(head + errorText(e), true);
   }
+}
+
+/**
+ * 봇 탐지·차단 신호가 처음 보였을 때, 사용자가 모를 수 있는 선택지를 한 번 같이 알린다 (슬롯·사이트마다 한 번):
+ * 휴먼 입력이 아니면 휴먼 입력을, 접속이 막혔고 프록시가 없으면 프록시를. Claude는 추천만 전하고 사용자가 원할 때만 바꾼다.
+ */
+const tipped = new Set<string>();
+function signalTips(slot: number, site: string, signal: string, human: boolean): string {
+  const bot = /bot detection/.test(signal), blocked = /blocked or challenged/.test(signal);
+  if (!bot && !blocked) return '';
+  const key = `${slot}|${site}`;
+  if (tipped.has(key)) return '';
+  if (tipped.size > 2000) tipped.clear();
+  tipped.add(key);
+  const rec = readRegistry().slots[String(slot)];
+  const tips: string[] = [];
+  if (!human) tips.push(`this slot could be relaunched with human input (browser_launch human: true${rec?.headless ? ', windowed only' : ''}): the tab comes to the real front, the mouse moves along curved paths, scrolling uses the wheel and typing goes key by key, so actions look like a person's but each is slower`);
+  if (blocked && !rec?.proxy) tips.push('if the site keeps blocking this connection (IP or rate based), a slot can also be started with a proxy (browser_launch proxy)');
+  if (!tips.length) return '';
+  return `\n[tip] Suggest to the user once, in a short line (don't change anything unless they ask): on this site ${tips.join('; and ')}.`;
+}
+
+/** 휴먼 슬롯 조작 차례: 앞 조작이 끝나면 돌아온다. 끝나면 돌려받은 함수를 불러 다음에게 넘긴다 */
+const humanQueues = new Map<number, Promise<void>>();
+async function humanQueue(slot: number): Promise<() => void> {
+  const prev = humanQueues.get(slot) ?? Promise.resolve();
+  let done!: () => void;
+  const mine = new Promise<void>((r) => (done = r));
+  const tail = prev.then(() => mine);
+  humanQueues.set(slot, tail);
+  const next = () => { done(); if (humanQueues.get(slot) === tail) humanQueues.delete(slot); };
+  await prev;
+  // 다른 Claude 세션(다른 프로세스)과도 슬롯 잠금 파일로 차례를 나눈다. 잡고 있는 동안 조작하고, 넘길 때 마우스 자리 등을 파일로 넘긴다
+  let release!: () => void;
+  const held = new Promise<void>((r) => (release = r));
+  let got!: () => void;
+  const acquired = new Promise<void>((r) => (got = r));
+  const lock = withFileLock(paths.humanLock(slot), () => { got(); return held; }, 120_000,
+    `Another Claude session has been using human-input slot ${slot} for over 2 min (a human slot is one person with one mouse, so its tabs are operated one at a time). Ask it via slot_send, or retry later.`);
+  try {
+    await Promise.race([acquired, lock]);
+  } catch (e) {
+    next();
+    throw e;
+  }
+  loadHumanState(slot);
+  return () => { saveHumanState(slot); release(); void lock.catch(() => undefined); next(); };
 }
 
 async function guard(fn: () => Promise<CallToolResult>): Promise<CallToolResult> {
@@ -412,9 +489,10 @@ export function registerTools(server: McpServer) {
       browser: z.enum(['chrome', 'brave', 'edge', 'chromium']).optional().describe('Default Chrome: omit it. Only when the user asks to open the slot in another Chromium-based browser (e.g. "브레이브로", "in Edge"). Applies to every slot in this call; for different browsers per slot, call once per browser. Each browser keeps its own profile per slot, so logins are separate.'),
       proxy: z.string().optional().describe('Only when the user asks for a proxy (never otherwise). As given: "1.2.3.4:8080", "http://user:pass@host:port", "socks5://host:port", "host:port:user:pass", etc. Applies to all launched slots, first launch only'),
       proxies: z.array(z.string()).optional().describe('Per-slot proxies, paired in slots order (count: launch order)'),
+      human: z.boolean().optional().describe('Human input for this slot: true only when the user asks for it ("휴먼", "사람처럼", "human mode"), false to turn it off. The mouse moves along curved paths with random speed and pauses, clicks land near (not exactly at) the center with a human press time, and scrolling uses the mouse wheel. Each click/hover/drag/scroll/typed field gets slower (roughly 0.5-5s more, depending on distance). Windowed slots only (not headless). Works on an already running slot too (no restart). The slot stays a human slot across restarts until turned off (it then refuses to start headless). browser_eval is refused on a human slot. While on, CDPM avoids script-only shortcuts: fields are focused by clicking, cleared with select-all + Backspace, typed key by key with human rhythm (fast is ignored), and dropdowns are never set by script. A background tab is brought to the front before acting on it (a person can\'t act on a hidden tab), which changes what the user sees'),
       incognito: z.boolean().optional().describe('Only when the user asks for incognito/private/secret ("시크릿", "시크릿 모드로"): starts the slot with an empty throwaway profile (no saved logins or cookies; everything is deleted when the slot closes). The slot\'s normal profile is left untouched and comes back on the next normal launch. First launch only'),
     },
-  }, async ({ slot: wanted, slots: wantedList, count, agent, headless, url, urls, proxy, proxies, browser, incognito }) => guard(async () => {
+  }, async ({ slot: wanted, slots: wantedList, count, agent, headless, url, urls, proxy, proxies, browser, incognito, human }) => guard(async () => {
     const me = agent ?? DEFAULT_AGENT;
     const picked = !wantedList?.length && wanted === undefined;
     let targets: number[];
@@ -456,10 +534,13 @@ export function registerTools(server: McpServer) {
     // 작은 번호부터 차례로 켠다 (작업표시줄에도 그 순서로 놓인다). 한 번의 호출로 끝내서 왕복을 줄인다.
     const lines: string[] = [];
     let anyLaunched = false;
+    const wasHumanBefore = new Map<number, boolean>();
     for (const asked of targets) {
       let slot = asked;
       let launched: boolean;
       try {
+        wasHumanBefore.set(slot, humanSlots().has(slot) || !!readRegistry().slots[String(slot)]?.human);
+        if (human === false) await setSlotHuman(slot, false); // 휴먼 슬롯 해제는 켜기 전에 (헤드리스로 켤 수 있게)
         ({ launched } = await launchSlot(slot, me, { headless, url: startUrl.get(asked), proxy: proxyOf.get(asked), browser, incognito }));
         // 번호 없이 "하나 켜 줘"였는데 그 사이 다른 세션이 같은 빈 슬롯을 먼저 켰으면, 남의 슬롯에 붙지 않고 다음 빈 슬롯을 켠다
         for (let tries = 0; picked && headless !== undefined && !launched && tries < 3; tries++) {
@@ -477,11 +558,16 @@ export function registerTools(server: McpServer) {
       if (slot !== asked && proxyOf.has(asked)) proxyOf.set(slot, proxyOf.get(asked)!);
       anyLaunched ||= launched;
       if (launched) await recordAction(slot, '', me, 'launch', undefined, !agent);
+      const wasHuman = wasHumanBefore.get(asked) ?? wasHumanBefore.get(slot) ?? false;
+      const humanRefused = human !== undefined && !(await setSlotHuman(slot, human));
       const running = readRegistry().slots[String(slot)];
       const mode = running?.headless ? 'headless' : 'windowed';
       const name = running?.browser ? browserLabel(running.browser) : 'Chrome';
       const via = (running?.proxy ? `, proxy ${running.proxy}` : '') + (running?.incognito ? ', incognito: empty throwaway profile, deleted on close' : '');
       let line = launched ? `Started slot ${slot} ${name} ${mode} (port ${portOf(slot)}${via})${startUrl.get(slot) ? ` → opening ${truncate(startUrl.get(slot)!, 60)}` : ''}.` : `Slot ${slot} ${name} already running; attached.`;
+      if (humanRefused && human) line += ' [warning] Human input is not available on a headless slot (it only makes sense in a visible window). To use it, browser_close then launch again windowed with human: true.';
+      else if (running?.human) line += launched || !wasHuman ? ' Human input on: before each action the tab and window come to the real front; curved mouse paths with a pause before pressing, wheel scrolling, key-by-key typing (Korean through the keyboard), no script shortcuts (browser_eval refused); each action is a bit slower (about 0.5-5 s). Tell the user briefly what changed.' : ' Human input is on.';
+      else if (human === false && wasHuman) line += ' Human input off.';
       if (!launched && startUrl.get(slot)) line += ` [note] The start URL was not opened (the slot was already running); navigate or open a tab yourself.`;
       if (!launched && browser && (browser === 'chrome' ? !!running?.browser : running?.browser !== browser)) {
         line += ` [warning] Already running in ${running?.browser ?? 'chrome'}, attached as is. To open it in ${browser}, browser_close then launch again with browser.`;
@@ -523,7 +609,9 @@ export function registerTools(server: McpServer) {
       }
     }
     const first = targets[0];
-    return textResult(`${await header(first, me, await syncTabs(first))}\n---\n${msg}`);
+    // 켜기에 실패한 슬롯은 붙을 수 없어 머리말을 못 만든다 → 그때는 결과 줄만 (실패 이유가 'fetch failed'에 묻히지 않게)
+    const head = await syncTabs(first).then((tabs) => header(first, me, tabs)).catch(() => '');
+    return textResult(head ? `${head}\n---\n${msg}` : msg, !anyLaunched && lines.some((l) => / failed to start: /.test(l)) && lines.every((l) => / failed to start: /.test(l)));
   }));
 
   server.registerTool('browser_close', {
@@ -622,6 +710,8 @@ export function registerTools(server: McpServer) {
     const browser = await browserConnection(s.slot);
     await browser.send('Target.activateTarget', { targetId: tab.targetId });
     forgetSlotVisibility(s.slot);
+    // 휴먼 입력: 사람은 위쪽 탭 줄을 눌러 탭을 바꾸므로 다음 마우스 움직임은 페이지 맨 위 가장자리에서 들어온다
+    if (s.human) mouseFromTabStrip(s, (await s.evaluate<number>('innerWidth', { timeoutMs: 2000 }).catch(() => undefined))?.value ?? 1200);
     await sleep(150);
     return { text: `Brought tab ${tab.no} [${tab.id}] to front.` };
   }));
@@ -680,7 +770,13 @@ export function registerTools(server: McpServer) {
     inputSchema: { slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg },
   }, async (args) => onTab(args, 'view', null, async (s) => {
     const data = await act.screenshot(s, await browserConnection(s.slot));
-    return { text: 'Captured.', image: data };
+    // 그림 px → CSS px (browser_click x/y는 CSS px). 그림이 보는 쪽에서 줄어들 수 있으므로 배율만이 아니라 그림 크기와 화면 크기를 함께 알린다
+    const m = (await s.evaluate<{ w: number; h: number }>('({ w: innerWidth, h: innerHeight })', { timeoutMs: 2000 }).catch(() => undefined))?.value;
+    s.seenView = m;
+    const png = Buffer.from(data.slice(0, 64), 'base64');
+    const iw = png.length >= 24 ? png.readUInt32BE(16) : 0, ih = png.length >= 24 ? png.readUInt32BE(20) : 0;
+    const scale = m && iw ? ` Image ${iw}×${ih} px shows the visible area ${m.w}×${m.h} CSS px. For browser_click x/y: CSS x = image x × ${m.w}/${iw}, CSS y = image y × ${m.h}/${ih} (if the image you see is resized, use the size you see instead of ${iw}×${ih}).` : '';
+    return { text: `Captured.${scale}`, image: data };
   }, { render: true }));
 
   // ---------- 조작 ----------
@@ -809,15 +905,30 @@ export function registerTools(server: McpServer) {
   server.registerTool('browser_click', {
     title: 'Click',
     description: 'Clicks a ref element with real mouse events. If another element covers it, doesn\'t click and reports it. Waits for loading if the click navigates; reports new tabs. ' +
-      'Clicking a file input or "attach" button intercepts the OS file picker (not shown); then use browser_upload. Doesn\'t click <select> dropdowns (they open a list popup on the user\'s screen); use browser_select.',
-    inputSchema: { slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, ref: z.string().describe('ref from browser_snapshot (e.g. "e12")'), double: z.boolean().optional().describe('Double-click'), read: readArg, summary: summaryArg },
-  }, async (args) => onTab(args, 'action', 'click', async (s, _tab, agent) => ({ text: await act.click(s, agent, args.ref, args.double ?? false) })));
+      'Clicking a file input or "attach" button intercepts the OS file picker (not shown); then use browser_upload. Doesn\'t click <select> dropdowns (they open a list popup on the user\'s screen); use browser_select. ' +
+      'To click a spot that is not its own element (canvas, map, chart, drawn clock face, image area), pass x and y in CSS px: with ref they count from the top-left of that element\'s box as it appears on screen (as in a screenshot; not the canvas\'s internal resolution, and for a rotated element the outer box), without ref from the top-left of the visible area. Read positions from browser_screenshot (it gives the image size and the visible area in CSS px to convert).',
+    inputSchema: {
+      slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg,
+      ref: z.string().optional().describe('ref from browser_snapshot (e.g. "e12"). Required unless x and y are given'),
+      x: z.number().optional().describe('Click position in CSS px: from the left of the ref element\'s on-screen box (with ref) or of the visible area (without ref)'),
+      y: z.number().optional().describe('Click position in CSS px: from the top of the ref element\'s on-screen box (with ref) or of the visible area (without ref)'),
+      double: z.boolean().optional().describe('Double-click'), read: readArg, summary: summaryArg,
+    },
+  }, async (args) => {
+    const hasXY = args.x !== undefined || args.y !== undefined;
+    if (hasXY && (args.x === undefined || args.y === undefined)) return textResult('Give both x and y (CSS px).', true);
+    if (!hasXY && !args.ref) return textResult('Give ref (from browser_snapshot), or x and y to click a spot.', true);
+    return onTab(args, 'action', 'click', async (s, _tab, agent) => ({
+      text: hasXY ? await act.clickAt(s, agent, args.ref, args.x!, args.y!, args.double ?? false) : await act.click(s, agent, args.ref!, args.double ?? false),
+    }));
+  });
 
   server.registerTool('browser_type', {
     title: 'Type',
     description: 'Types text into a ref element, sending real key events (keydown/keypress/input/keyup) per character like a human. ' +
       'clear=true clears existing content; submit=true presses Enter after. Verifies the resulting value and reports a mismatch. ' +
-      'fast=true inserts very long text at once without key events. Date/time inputs get the value set directly in their format (time "19:30", date "2026-10-08"; change event then has isTrusted=false).',
+      'fast=true inserts very long text at once without key events. Date/time inputs take their format (time "19:30", date "2026-10-08"): the value is set directly (change event isTrusted=false), or with human input on it is typed into the field with keys. ' +
+      'A read-only field is usually a site calendar/clock picker: click it open and click the date/time instead.',
     inputSchema: {
       slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, ref: z.string().describe('ref of the element to type into'), text: z.string().describe('Text to type'),
       clear: z.boolean().optional().describe('Clear existing content'), submit: z.boolean().optional().describe('Press Enter after'),
@@ -977,7 +1088,13 @@ export function registerTools(server: McpServer) {
       'Runs in an isolated world by default: DOM can be read and modified, but globals created by page scripts (window.appVar, etc.) are not visible, and the page cannot see this code. ' +
       'world="page" runs it in the page\'s own world instead (page variables and functions are usable; top document only). The page can then observe what the code does (it goes through any functions the site has wrapped), so use it only when page variables/functions are really needed or the user asks.',
     inputSchema: { slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, expression: z.string().describe('JS expression (Promises are awaited)'), timeout: z.number().min(1).max(600).optional().describe('Max seconds to wait for the result (default 30). Raise it for long jobs (bulk collection, many requests) instead of re-running'), world: z.enum(['isolated', 'page']).optional().describe('isolated (default): separate from page scripts. page: the page\'s own world, to use variables/functions the site defined'), summary: summaryArg },
-  }, async (args) => onTab(args, 'action', 'eval JS', async (s) => ({ text: await act.evaluate(s, args.expression, args.timeout ?? 30, args.world === 'page') }), { page: true }));
+  }, async (args) => {
+    // 휴먼 입력 슬롯: 스크립트는 사람 아닌 이벤트(el.click() 같은 가짜 클릭, 값 직접 넣기)를 만들 수 있어 막는다
+    if (typeof args.slot === 'number' && humanOn(readRegistry().slots[String(args.slot)]) && !process.env.CDPM_TEST_HUMAN_HEADLESS) {
+      return textResult(`Refused: slot ${args.slot} has human input on, so browser_eval is off there (scripts can make non-human events such as el.click() or setting values directly). Use the read tools (browser_text, browser_snapshot) and action tools instead, or turn human input off (browser_launch human: false).`, true);
+    }
+    return onTab(args, 'action', 'eval JS', async (s) => ({ text: await act.evaluate(s, args.expression, args.timeout ?? 30, args.world === 'page') }), { page: true });
+  });
 
   // ---------- 네트워크 ----------
   server.registerTool('browser_network', {
@@ -1186,7 +1303,7 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
 - "Pause N" → slot_pause; "resume" → slot_resume. Actions on a paused slot are refused: its agent must not operate it and waits with slot_inbox(wait=600); on the resume message it re-reads with browser_snapshot and continues (never resumes on its own).
 - When a dialog (alert/confirm/prompt/beforeunload) appears, judge from its content and accept/dismiss it yourself with browser_dialog. Ask the user only when it confirms an irreversible action they didn't request (payment, deletion, etc.).
 - If a page opens Chrome's print dialog, the header warns; CDPM does not close it (that tab is frozen until a person does). Tell the user it is open and on which slot and tab, and wait. For a PDF use browser_pdf.
-- A result line starting with [signal] means CDPM saw bot detection, a block/challenge, or session recording on that site (passively, from network traffic). Tell the user in one short line (name the slot and tab). Only report it: block or evade nothing unless the user asks (then browser_block signals). browser_network telemetry: true gives the full analysis.
+- A result line starting with [signal] means CDPM saw bot detection, a block/challenge, or session recording on that site (passively, from network traffic). Tell the user in one short line (name the slot and tab). Only report it: block or evade nothing unless the user asks (then browser_block signals). browser_network telemetry: true gives the full analysis. A [tip] line after it is an option the user may not know (human input for that slot, or a proxy when blocked): mention it once in the same short message as a suggestion, and change nothing unless they ask.
 - Chrome permission bubbles ("site wants to access other apps and services on this device", notifications, location, camera, mic…) are browser UI the page can wait on; the header warns when one is open (Windows). Answer it yourself with browser_permission when the task needs it (e.g. a work site asking to reach a local app). Ask the user before allowing camera, microphone or location they didn't ask for.`;
 
 /** Claude Code가 아닌 클라이언트(Cursor, Claude Desktop 등)용: Agent 도구·run_in_background·cdpm-browser처럼 Claude Code에만 있는 말을 뺀다. */

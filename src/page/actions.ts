@@ -11,10 +11,20 @@ import { wildcard, type NetEntry } from '../cdp/network.js';
 import { listPrintPreviews } from '../cdp/targets.js';
 import { pageSession, type PageSession, type RefTarget } from '../cdp/sessions.js';
 import { CdpmError } from '../errors.js';
+import { readRegistry } from '../registry/store.js';
 import { isPaused } from '../pause.js';
 import { decodeUrl, sleep } from '../util.js';
 import { charKey, KNOWN_KEYS, macCommands, parseCombo, shiftedChar, type KeyCombo } from './keys.js';
 import { paginate } from './snapshot.js';
+import { gauss, humanMove, humanPress, humanSleep, humanWheel, mouseAt, pointInQuad, rand, setMouse, type OsWheel, type WheelAdjust } from './human.js';
+
+/** 휠을 굴릴 자리: 마우스가 이미 그 칸 안쪽에 있으면 그대로 (사람은 휠 굴리려고 마우스를 옮기지 않는다), 아니면 pick() */
+function wheelSpot(s: PageSession, l: number, t: number, r: number, b: number, pick: () => { x: number; y: number }) {
+  const m = mouseAt(s);
+  const mx = Math.min(40, (r - l) * 0.1), my = Math.min(40, (b - t) * 0.1);
+  return m && m.x > l + mx && m.x < r - mx && m.y > t + my && m.y < b - my ? { ...m } : pick();
+}
+import { humanClear, humanTypeText, unsupportedForHuman } from './human-keys.js';
 
 /** 브라우저 안에서 열리는 주소 종류. 그 밖(mailto:, tel:, 앱 전용 주소 등)은 OS의 다른 프로그램을 띄우므로 막는다. */
 const SAFE_SCHEMES = ['http:', 'https:', 'about:', 'data:', 'blob:', 'file:', 'javascript:'];
@@ -143,13 +153,73 @@ function stopIfPaused(s: PageSession) {
 }
 
 async function send<T = any>(s: PageSession, method: string, params: Record<string, unknown> = {}, timeoutMs?: number): Promise<T> {
-  if (CHANGES_PAGE.test(method)) stopIfPaused(s);
+  // 멈춘 슬롯에는 보내지 않는다. 단 휴먼 입력의 키 떼기·버튼 떼기는 보낸다 (도중에 멈춰도 눌린 채로 남지 않게)
+  const release = s.human && (params.type === 'keyUp' || params.type === 'mouseReleased');
+  if (CHANGES_PAGE.test(method) && !release) stopIfPaused(s);
+  // 휴먼 입력: 열어 둔 한글 조합이 있는데 다른 키를 누르면 입력기처럼 먼저 확정한다 (Shift는 조합을 끝내지 않는다).
+  // 다른 곳을 누르면 크롬이 알아서 끝내므로 두고, 같은 칸 안을 누를 때만 확정한다 (같은 칸을 누르면 크롬은 조합을 그대로 둔다: 실험)
+  if (s.human && s.composing && method === 'Input.dispatchKeyEvent' && (params.type === 'rawKeyDown' || params.type === 'keyDown') && params.windowsVirtualKeyCode !== 229 && params.key !== 'Shift') await finishComposition(s);
+  if (s.human && s.composing && method === 'Input.dispatchMouseEvent' && params.type === 'mousePressed') {
+    const inside = (await s.evaluate<boolean>(`(() => { const e = document.activeElement; if (!e || e === document.body) return false; const b = e.getBoundingClientRect(); return ${Number(params.x)} >= b.left && ${Number(params.x)} <= b.right && ${Number(params.y)} >= b.top && ${Number(params.y)} <= b.bottom; })()`, { timeoutMs: 2000 }).catch(() => undefined))?.value;
+    if (inside) await finishComposition(s); else s.composing = '';
+  }
+  // 휴먼 입력: 누르는 순간마다 슬롯 창이 아직 화면 맨 앞인지 확인한다 (도중에 사용자가 다른 창을 쓰기 시작하면 멈춘다)
+  if (s.human && (params.type === 'mousePressed' || params.type === 'keyDown' || params.type === 'rawKeyDown' || params.type === 'mouseWheel') && (method === 'Input.dispatchMouseEvent' || method === 'Input.dispatchKeyEvent')) {
+    // 더블클릭의 두 번째 누름은 기다리지 않는다 (맥은 확인에 0.2초 넘게 걸려 사람 더블클릭 박자가 깨진다)
+    await ensureStillFront(s, params.type === 'mousePressed' && !(Number(params.clickCount) > 1));
+  }
+  // 입력 이벤트에는 실제로 일어난 시각을 붙인다 (맨 앞 확인을 마친 뒤, 실제로 보내는 시각). 안 붙이면 페이지가 늦게 받은 시각으로 적어,
+  // 휠보다 스크롤이 먼저 일어난 것처럼 보이는 등 사람 입력과 순서가 어긋난다 (창 있는 Chrome 실측)
+  if (s.human && (method === 'Input.dispatchMouseEvent' || method === 'Input.dispatchKeyEvent') && params.timestamp === undefined) params = { ...params, timestamp: Date.now() / 1000 };
   const r = await s.sendUnlessDialog<T>(method, params, timeoutMs);
   if (r === 'dialog') {
     const d = s.dialog;
     throw new DialogInterrupt(`${d ? `A ${d.type} dialog opened: "${d.message}"\n` : 'A dialog opened.\n'}${DIALOG_NOTE}`);
   }
   return r;
+}
+
+/**
+ * 휴먼 입력: 한글 조합을 열어 둘 수 있는지. 페이지가 모르는 CDPM 전용 공간에서 compositionend를 지켜보게 걸어 두고,
+ * 나중에 조합이 정말 아직 열려 있는지 그걸로 안다 (탭을 떠났다 오는 등으로 크롬이 이미 끝냈으면 다시 확정하지 않게).
+ * 포커스가 iframe 안이면 그 문서의 이벤트를 여기서 볼 수 없으니 열어 두지 않는다 (예전처럼 바로 확정).
+ */
+async function watchComposition(s: PageSession): Promise<boolean> {
+  return (await s.evaluate<boolean>(`(() => {
+    const a = document.activeElement;
+    if (!a || /^(IFRAME|FRAME)$/.test(a.tagName)) return false;
+    if (!window.__cdpmComp) { window.__cdpmComp = { open: false }; document.addEventListener('compositionend', () => { window.__cdpmComp.open = false; }, true); }
+    window.__cdpmComp.open = true;
+    return true;
+  })()`, { timeoutMs: 2000 }).catch(() => undefined))?.value === true;
+}
+async function compositionOpen(s: PageSession): Promise<boolean> {
+  return (await s.evaluate<boolean>('!!(window.__cdpmComp && window.__cdpmComp.open)', { timeoutMs: 2000 }).catch(() => undefined))?.value === true;
+}
+/** 열어 둔 조합을 확정한다 (이미 끝났으면 아무것도 안 함) */
+async function finishComposition(s: PageSession) {
+  const c = s.composing;
+  s.composing = '';
+  if (c && (await compositionOpen(s))) await s.sendUnlessDialog('Input.insertText', { text: c });
+}
+
+/**
+ * 휴먼 입력(윈도우, 창 있는 슬롯): 휠을 크롬 창에 실제 휠 메시지로 넣는다. 크롬이 사람 마우스 휠과 똑같이 받아
+ * 한 칸이 여러 번에 나눠 부드럽게 스크롤된다 (CDP 휠은 정밀 휠로 다뤄져 한 번에 100px 이동: 사무실 PC 실측). 진짜 커서는 움직이지 않는다.
+ */
+function osWheelFor(s: PageSession): OsWheel | undefined {
+  if (process.platform !== 'win32' || !s.human) return undefined;
+  const rec = readRegistry().slots[String(s.slot)];
+  if (!rec?.pid || rec.headless) return undefined;
+  const pid = rec.pid;
+  return async (at, notches) => {
+    stopIfPaused(s);
+    await ensureStillFront(s, false); // CDP 휠과 같이: 다른 창이 앞으로 오면 멈춘다
+    const view = (await s.evaluate<{ w: number; h: number; dpr: number }>('({ w: innerWidth, h: innerHeight, dpr: devicePixelRatio })', { timeoutMs: 2000 }).catch(() => undefined))?.value;
+    if (!view) return false;
+    const w = (await import('../taskbar/win32.js')).win32();
+    return !!w?.postWheel(pid, view, at.x, at.y, notches);
+  };
 }
 
 /** 떠 있는 알림창(alert/confirm/prompt/beforeunload)을 확인하거나 취소한다. 알림창이 떠 있어도 이 명령은 바로 처리된다. */
@@ -181,13 +251,16 @@ function targetOf(s: PageSession, agent: string, ref: string): RefTarget {
  * 다른 사이트 iframe(별도 프로세스) 안의 요소는 그 iframe의 연결(fs)로 다루고, 마우스·키는 탭(s)으로 보낸다
  * (Chrome이 그 좌표·포커스에 맞는 iframe으로 진짜 입력을 전달한다).
  */
-interface Located { fs: PageSession; dx: number; dy: number }
-async function locate(s: PageSession, t: RefTarget): Promise<Located> {
+/** rect: 요소가 iframe 안이면 그 iframe의 보이는 칸 (맨 바깥 화면 기준). 휴먼 입력이 휠을 굴릴 자리를 고를 때 쓴다 */
+interface Located { fs: PageSession; dx: number; dy: number; rect?: { x: number; y: number; w: number; h: number } }
+async function locate(s: PageSession, t: RefTarget, view = false): Promise<Located> {
   if (!t.targetId || !t.owner) return { fs: s, dx: 0, dy: 0 };
-  const parent = await locate(s, t.owner);
-  await send(parent.fs, 'DOM.scrollIntoViewIfNeeded', { backendNodeId: t.owner.backendNodeId }).catch((e) => {
-    if (e instanceof DialogInterrupt) throw e;
-  });
+  const parent = await locate(s, t.owner, view);
+  if (!(view && s.human)) { // 휴먼 슬롯에서 읽기만 할 때는 화면을 움직이지 않는다
+    // 휴먼 입력: iframe을 DOM 스크롤로 순간이동시키지 않고 휠로 화면 안에 가져온다
+    if (s.human && (await shownFor(s))) await humanScrollIntoView(s, parent.fs, t.owner, parent, parent.rect);
+    await ensureInView(parent.fs, t.owner.backendNodeId, s.human);
+  }
   // 스크롤한 뒤 화면이 실제로 다시 그려질 때까지 (그 전에 누르면 옛 위치 기준으로 판정돼 iframe 밖이 눌림. 뒤 탭에서 특히)
   await parent.fs.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))', { awaitPromise: true, timeoutMs: 3000 }).catch(() => undefined);
   let content: number[];
@@ -198,7 +271,9 @@ async function locate(s: PageSession, t: RefTarget): Promise<Located> {
     throw new CdpmError('Cannot locate the iframe (it may be hidden or gone). Take a new browser_snapshot.');
   }
   const fs = await pageSession(s.slot, t.targetId);
-  return { fs, dx: parent.dx + content[0], dy: parent.dy + content[1] };
+  const xs = [content[0], content[2], content[4], content[6]], ys = [content[1], content[3], content[5], content[7]];
+  const rect = { x: parent.dx + Math.min(...xs), y: parent.dy + Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+  return { fs, dx: parent.dx + content[0], dy: parent.dy + content[1], rect };
 }
 
 /**
@@ -318,6 +393,8 @@ interface ElementInfo {
   fileInput: boolean;
   select: boolean;
   editable: 'value' | 'content' | 'none';
+  /** 읽기 전용 입력칸 (달력·시계 고르개를 띄우는 칸에 흔함: 눌러서 열고 고르는 방식) */
+  readOnly: boolean;
   connected: boolean;
 }
 
@@ -335,6 +412,7 @@ const DESCRIBE = `function () {
     fileInput: isFile(el) || isFile(control),
     select: tag === 'select' || tag === 'option',
     editable: (tag === 'input' || tag === 'textarea') ? 'value' : (el && el.isContentEditable ? 'content' : 'none'),
+    readOnly: !!el && ((tag === 'input' || tag === 'textarea') && el.readOnly || el.getAttribute('aria-readonly') === 'true'),
     connected: !!el && el.isConnected,
   };
 }`;
@@ -349,10 +427,31 @@ async function describe(s: PageSession, objectId: string, ref?: string): Promise
 
 // ---------- 좌표·가림 ----------
 
-async function clickPoint(s: PageSession, backendNodeId: number): Promise<{ x: number; y: number }> {
-  await send(s, 'DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch((e) => {
+/**
+ * 요소를 화면에 보이게 한다 (DOM 스크롤). 휴먼 입력이면 이미 (휠로) 화면 안에 있을 때는 하지 않는다:
+ * DOM 스크롤은 휠 없이 화면이 순간이동하는 것이라 사이트가 알 수 있다. 화면 밖에 남았을 때만 마지막 수단으로 한다.
+ */
+async function ensureInView(s: PageSession, backendNodeId: number, human: boolean) {
+  const visibleNow = human && await s.evaluate<{ w: number; h: number }>('({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight })', { timeoutMs: 3000 })
+    .then(async (r) => {
+      const b = await clickBox(s, backendNodeId).catch(() => undefined);
+      const v = r.value;
+      if (!b || !v) return false;
+      // 화면보다 큰 요소(긴 글쓰기 칸·큰 캔버스)는 가운데가 화면 밖일 수 있다: 보이는 부분이 충분하면 보인다고 본다 (누를 자리는 보이는 부분 안에서 고른다)
+      const w = Math.min(b.r, v.w) - Math.max(b.l, 0), h = Math.min(b.b, v.h) - Math.max(b.t, 0);
+      return w >= Math.min(8, b.r - b.l) && h >= Math.min(8, b.b - b.t);
+    }).catch(() => false);
+  if (!visibleNow && human) {
+    // 휴먼 입력: 휠로 가져오지 못한 요소(옆으로 넘기는 목록 등)를 DOM 스크롤로 순간이동시키지 않는다
+    throw new CdpmError('Stopped (human input): the element is still outside the visible area after wheel scrolling (e.g. sideways in a carousel or a side-scrolling table), and moving it by script is not human. Bring it into view the way a person would (click the carousel/table arrows, or scroll that box), then retry.');
+  }
+  if (!visibleNow) await send(s, 'DOM.scrollIntoViewIfNeeded', { backendNodeId }).catch((e) => {
     if (e instanceof DialogInterrupt) throw e;
   });
+}
+
+async function clickPoint(s: PageSession, backendNodeId: number, human = false): Promise<{ x: number; y: number }> {
+  await ensureInView(s, backendNodeId, human);
   let quads: number[][];
   try {
     ({ quads } = await send<{ quads: number[][] }>(s, 'DOM.getContentQuads', { backendNodeId }));
@@ -362,7 +461,153 @@ async function clickPoint(s: PageSession, backendNodeId: number): Promise<{ x: n
   }
   const q = quads.find((quad) => area(quad) > 1);
   if (!q) throw new CdpmError('Element has zero size on screen (it may be hidden).');
+  // 휴먼 입력: 정가운데가 아니라 가운데 근처 아무 데 (정수 좌표). 화면보다 큰 요소는 보이는 부분 안에서
+  if (human) {
+    const v = (await s.evaluate<{ w: number; h: number }>('({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value;
+    const xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
+    const l = Math.min(...xs), r = Math.max(...xs), t = Math.min(...ys), b = Math.max(...ys);
+    if (v && (l < 0 || t < 0 || r > v.w || b > v.h)) {
+      const cl = Math.max(l, 0), cr = Math.min(r, v.w), ct = Math.max(t, 0), cb = Math.min(b, v.h);
+      if (cr - cl >= 2 && cb - ct >= 2) return pointInQuad([cl, ct, cr, ct, cr, cb, cl, cb]);
+    }
+    return pointInQuad(q);
+  }
   return { x: (q[0] + q[2] + q[4] + q[6]) / 4, y: (q[1] + q[3] + q[5] + q[7]) / 4 };
+}
+
+/**
+ * 휴먼 휠로 바깥 문서를 굴릴 때: 이번 쓸기 동안 커서 밑을 지나갈 iframe·embed·안쪽 스크롤 칸을 피하는 자리와 굴려도 되는 최대 양.
+ * CDP 휠은 한 번마다 대상을 다시 고르므로(사람 쓸기와 달리) 그런 것이 커서 밑으로 오면 휠이 그쪽으로 가고 바깥만 스크롤된다.
+ */
+function outerWheelAdjust(s: PageSession): WheelAdjust {
+  return async (at, sign, want) => {
+    const r = (await s.evaluate<{ w: number; obs: number[][] }>(`(() => {
+      const obs = [];
+      const add = (el) => { const b = el.getBoundingClientRect(); if (b.width > 2 && b.height > 2) obs.push([b.left, b.top, b.right, b.bottom]); };
+      document.querySelectorAll('iframe, frame, embed, object').forEach(add);
+      for (const el of document.querySelectorAll('body *')) {
+        if (el.clientHeight < 20 || el.scrollHeight <= el.clientHeight + 1) continue;
+        if (/(auto|scroll|overlay)/.test(getComputedStyle(el).overflowY)) add(el);
+      }
+      return { w: document.documentElement.clientWidth, obs };
+    })()`, { timeoutMs: 3000 }).catch(() => undefined))?.value;
+    if (!r || !r.obs.length) return { at, max: want };
+    const lo = sign > 0 ? at.y : at.y - want, hi = sign > 0 ? at.y + want : at.y;
+    const blocked = (x: number) => r.obs.some((o) => x >= o[0] - 2 && x <= o[2] + 2 && o[3] >= lo && o[1] <= hi);
+    if (!blocked(at.x)) return { at, max: want };
+    const xs = Array.from({ length: 25 }, (_, i) => Math.round(r.w * (0.08 + (0.84 * i) / 24)));
+    const free = xs.filter((x) => !blocked(x)).sort((a, b) => Math.abs(a - at.x) - Math.abs(b - at.x));
+    if (free.length) return { at: { x: free[Math.floor(Math.random() * Math.min(3, free.length))], y: at.y }, max: want };
+    // 비킬 세로줄이 없으면: 가장 멀리까지 굴릴 수 있는 자리에서, 처음 걸리는 것이 커서에 닿기 전까지만
+    let best = { x: at.x, room: -1 };
+    for (const x of xs) {
+      const col = r.obs.filter((o) => x >= o[0] - 2 && x <= o[2] + 2);
+      if (col.some((o) => at.y >= o[1] && at.y <= o[3])) continue; // 지금 커서 밑에 있으면 안 됨
+      const room = Math.min(Infinity, ...col.map((o) => (sign > 0 ? o[1] - at.y : at.y - o[3])).filter((v) => v > 0));
+      if (room > best.room) best = { x, room };
+    }
+    if (best.room < 0) return { at, max: 0 };
+    return { at: { x: best.x, y: at.y }, max: Math.max(0, Math.floor(best.room) - 8) };
+  };
+}
+
+/**
+ * 휴먼 입력: 화면 밖 요소를 DOM 스크롤로 순간이동시키지 않고, 휠을 굴려 보이는 칸 안으로 가져온다 (위아래).
+ * fs는 요소가 있는 문서(iframe이면 그 iframe), off는 그 문서의 맨 바깥 화면 기준 위치, rect는 iframe의 보이는 칸.
+ * 마우스를 그 칸 안에 두고 굴리므로 iframe 안이면 iframe이 스크롤된다. 휠로 안 움직이면 뒤에서 DOM 스크롤이 마저 맞춘다.
+ */
+async function humanScrollIntoView(s: PageSession, fs: PageSession, target: RefTarget, off: { dx: number; dy: number } = { dx: 0, dy: 0 }, rect?: { x: number; y: number; w: number; h: number }) {
+  const backendNodeId = target.backendNodeId;
+  const box = async () => {
+    const r = await fs.send<{ quads: number[][] }>('DOM.getContentQuads', { backendNodeId }, 5000).catch(() => undefined);
+    const q = r?.quads.find((quad) => area(quad) > 1);
+    if (!q) return undefined;
+    const ys = [q[1], q[3], q[5], q[7]], xs = [q[0], q[2], q[4], q[6]];
+    return { top: Math.min(...ys) + off.dy, bottom: Math.max(...ys) + off.dy, cx: (Math.min(...xs) + Math.max(...xs)) / 2 + off.dx };
+  };
+  const vp = (await s.evaluate<{ w: number; h: number }>('({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value;
+  if (!vp) return;
+  // 휠이 움직일 곳: 요소를 품은 가장 가까운 스크롤 칸(안쪽 목록 등). 없으면 그 문서(같은 사이트 iframe이면 그 iframe 칸)
+  const obj = await objectOf(fs, target).catch(() => undefined);
+  const scroller = async () => obj ? await callOn<{ x: number; y: number; w: number; h: number; down: number; up: number; outer: boolean } | null>(fs, obj, `function () {
+    const doc = this.ownerDocument, win = doc.defaultView;
+    const can = (el) => { const st = win.getComputedStyle(el); return /(auto|scroll|overlay)/.test(st.overflowY) && el.scrollHeight > el.clientHeight + 1; };
+    let el = this.parentElement, r = null;
+    while (el && el !== doc.body && el !== doc.documentElement) {
+      if (can(el)) { const b = el.getBoundingClientRect(); r = { x: b.left, y: b.top, w: b.width, h: b.height }; break; }
+      el = el.parentElement;
+    }
+    let room = null;
+    if (r) room = { down: el.scrollHeight - el.clientHeight - el.scrollTop, up: el.scrollTop, doc: false };
+    else {
+      r = { x: 0, y: 0, w: win.innerWidth, h: win.innerHeight };
+      const se = doc.scrollingElement || doc.documentElement;
+      room = { down: se.scrollHeight - se.clientHeight - se.scrollTop, up: se.scrollTop, doc: true };
+    }
+    let w = win, ox = 0, oy = 0, framed = false;
+    try { while (w.frameElement) { framed = true; const f = w.frameElement, b = f.getBoundingClientRect(); ox += b.left + f.clientLeft; oy += b.top + f.clientTop; w = w.parent; } } catch (e) { framed = true; /* 다른 사이트 iframe: 바깥에서 더한다 */ }
+    if (w !== win) framed = true;
+    return { x: r.x + ox, y: r.y + oy, w: r.w, h: r.h, down: room.down, up: room.up, outer: room.doc && !framed };
+  }`).catch(() => null) : null;
+  const outerAdjust = outerWheelAdjust(s);
+  const wheel = (at: { x: number; y: number }, want: number, measure: () => Promise<number>, outer = true) =>
+    humanWheel(s, (m, p) => send(s, m, p), at, want, measure, { ...(outer ? { adjust: outerAdjust } : {}), osWheel: osWheelFor(s) });
+  // 휠 관성·부드러운 스크롤이 끝나 자리가 멈출 때까지 (멈추기 전에 누르면 엉뚱한 곳이 눌린다)
+  const settled = async () => {
+    let last = await box();
+    for (let i = 0; i < 20; i++) {
+      await sleep(60);
+      const now = await box();
+      if (!now || !last || Math.abs(now.top - last.top) < 0.5) return now;
+      last = now;
+    }
+    return last;
+  };
+  const outer = rect ?? { x: 0, y: 0, w: vp.w, h: vp.h };
+  for (let tries = 0; tries < 4; tries++) {
+    const b = await settled(); // 앞 동작의 관성 스크롤이 남아 있으면 멈출 때까지 기다린 뒤 잰다
+    if (!b) return;
+    const sr = await scroller();
+    const scr = sr ? { x: sr.x + off.dx, y: sr.y + off.dy, w: sr.w, h: sr.h } : outer;
+    // 보이는 칸: 화면 ∩ iframe 칸 ∩ 스크롤 칸
+    const boxes = [{ x: 0, y: 0, w: vp.w, h: vp.h }, outer, scr];
+    const top = Math.max(...boxes.map((r) => r.y)), bottom = Math.min(...boxes.map((r) => r.y + r.h));
+    const left = Math.max(...boxes.map((r) => r.x)), right = Math.min(...boxes.map((r) => r.x + r.w));
+    if (bottom - top < 40 || right - left < 20) {
+      // 스크롤 칸(iframe·목록) 자체가 화면 밖이면 먼저 바깥을 굴려 그 칸을 화면 안으로
+      const oTop = Math.max(0, outer.y), oBottom = Math.min(vp.h, outer.y + outer.h);
+      if (oBottom - oTop < 40) return;
+      const want = Math.round(scr.y + Math.min(scr.h, vp.h) / 2 - (oTop + (oBottom - oTop) * rand(0.4, 0.6)));
+      const at = wheelSpot(s, Math.max(0, outer.x), oTop, Math.min(vp.w, outer.x + outer.w), oBottom, () => ({ x: Math.round(vp.w * rand(0.25, 0.75)), y: Math.round(oTop + (oBottom - oTop) * rand(0.3, 0.7)) }));
+      const before = scr.y;
+      await wheel(at, want, async () => (await scroller())?.y ?? 0, true);
+      if (Math.abs(((await scroller())?.y ?? before) - before) < 1) return;
+      continue;
+    }
+    const h = bottom - top;
+    // 가장자리에 걸치지 않게 조금 여유를 둔다 (사람도 누를 것을 화면 안쪽으로 가져온 뒤 누른다)
+    const pad = Math.min(24, h * 0.05);
+    const inView = (b.top >= top + pad && b.bottom <= bottom - pad) || (b.top < top + h * 0.4 && b.bottom > top + h * 0.6);
+    if (inView) return;
+    let want = Math.round((b.top + b.bottom) / 2 - (top + h * rand(0.35, 0.6)));
+    const at = wheelSpot(s, left, top, right, bottom, () => ({ x: Math.round(left + (right - left) * rand(0.3, 0.7)), y: Math.round(top + h * rand(0.3, 0.7)) }));
+    // 바깥 문서면 지나갈 iframe·안쪽 칸을 피하고, iframe·안쪽 칸 안을 굴릴 때는 남은 스크롤 양을 넘지 않게 (넘치면 남는 양이 바깥으로 새어 '휠 없는 스크롤'이 된다)
+    const outerDoc = !sr || sr.outer;
+    if (!outerDoc && sr) want = want > 0 ? Math.min(want, Math.max(0, sr.down - 2)) : -Math.min(-want, Math.max(0, sr.up - 2));
+    if (Math.abs(want) < 3) return;
+    await wheel(at, want, async () => (await box())?.top ?? 0, outerDoc);
+    const after = await settled();
+    if (!after || Math.abs(after.top - b.top) < 1) return;
+  }
+}
+
+/** 요소의 화면 상자 (스크롤하지 않음) */
+async function clickBox(s: PageSession, backendNodeId: number): Promise<{ l: number; t: number; r: number; b: number } | undefined> {
+  const r = await send<{ quads: number[][] }>(s, 'DOM.getContentQuads', { backendNodeId });
+  const q = r.quads.find((x) => area(x) > 1);
+  if (!q) return undefined;
+  const xs = [q[0], q[2], q[4], q[6]], ys = [q[1], q[3], q[5], q[7]];
+  return { l: Math.min(...xs), t: Math.min(...ys), r: Math.max(...xs), b: Math.max(...ys) };
 }
 
 function area(q: number[]) {
@@ -421,13 +666,55 @@ async function coveringElement(s: PageSession, t: RefTarget, targetObj: string, 
   }`, [{ objectId: hitObj }, { value: x }, { value: y }]);
 }
 
-async function mouseClick(s: PageSession, x: number, y: number, clickCount: number, visible: boolean) {
+/** 누르기 직전에 대상 자리를 다시 잰다 (창 크기가 바뀌었거나 화면이 밀렸으면 새 자리). 더 누를 수 없으면 CdpmError를 던진다 */
+type Recheck = () => Promise<{ x: number; y: number }>;
+
+async function mouseClick(s: PageSession, x: number, y: number, clickCount: number, visible: boolean, recheck?: Recheck) {
+  if (s.human) {
+    // 휴먼 입력: 휘어진 길로 다가가 잠깐 멈칫한 뒤 누른다. 뒤에 숨은 탭은 이동 하나가 수 초씩 걸려 목표 자리로만 옮긴다.
+    const round = (p: { x: number; y: number }) => ({ x: Math.round(p.x), y: Math.round(p.y) });
+    let at = round({ x, y });
+    for (let tries = 0; ; tries++) {
+      if (visible) await humanMove(s, (m, p) => send(s, m, p), at);
+      else { await send(s, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: at.x, y: at.y, button: 'none' }); setMouse(s, at); }
+      const r = await humanPress(s, (m, p) => send(s, m, p), at, clickCount, recheck && (async () => round(await recheck())));
+      if (r === true) return;
+      if (tries >= 2) throw new CdpmError('Not clicked: the target kept moving on screen (window being resized, or the page still shifting). Look again and retry.');
+      at = r; // 움직인 자리로 다시 다가간다
+    }
+  }
   // 뒤에 숨은 탭은 그리기가 멈춰 있어 mouseMoved가 수 초씩 걸린다 → 보이는 탭에서만 보낸다.
   if (visible) await send(s, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
+  if (recheck) {
+    const p = await recheck();
+    if (Math.hypot(p.x - x, p.y - y) > 2) {
+      ({ x, y } = p);
+      if (visible) await send(s, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' });
+    }
+  }
   for (let c = 1; c <= clickCount; c++) {
     await send(s, 'Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'left', buttons: 1, clickCount: c });
     await send(s, 'Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', buttons: 0, clickCount: c });
   }
+}
+
+/** 다시 잰 자리가 화면 밖으로 밀려났으면 누르지 않는다 (다시 시도하면 스크롤해서 누른다) */
+async function inViewOrThrow(s: PageSession, p: { x: number; y: number }, what: string): Promise<{ x: number; y: number }> {
+  const vp = (await s.evaluate<{ w: number; h: number }>('({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value;
+  if (vp && (p.x < 0 || p.y < 0 || p.x > vp.w || p.y > vp.h)) throw new CdpmError(`Not clicked: ${what} moved out of the visible area just before the click (window resized or page shifted). Retry.`);
+  return p;
+}
+
+/** 화면 크기 (CSS px). 스크린샷 뒤 바뀌었는지 비교하는 데 쓴다 */
+async function viewSize(s: PageSession): Promise<{ w: number; h: number } | undefined> {
+  return (await s.evaluate<{ w: number; h: number }>('({ w: innerWidth, h: innerHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value;
+}
+
+/** 에이전트가 마지막 스크린샷에서 본 화면 크기와 지금이 다르면 x/y를 믿을 수 없다 */
+function sizeChanged(s: PageSession, now: { w: number; h: number } | undefined): string | undefined {
+  const seen = s.seenView;
+  if (!seen || !now || (Math.abs(seen.w - now.w) <= 1 && Math.abs(seen.h - now.h) <= 1)) return undefined;
+  return `Not clicked: the window size changed since your last screenshot (visible area was ${seen.w}×${seen.h}, now ${now.w}×${now.h} CSS px), so x/y picked from it may point somewhere else. Take browser_screenshot again and pick x/y from the new one.`;
 }
 
 // ---------- 페이지 이동 대기 ----------
@@ -537,10 +824,212 @@ async function waitLoad(s: PageSession, needCommit: boolean, maxMs = 30_000): Pr
 
 // ---------- 도구별 동작 ----------
 
+/** 휴먼 입력: 슬롯 Chrome 창을 OS 맨 앞(키보드 포커스)으로 올린다. 맥은 그 프로세스를 앞으로(권한 필요 없는 AppKit), 윈도우는 그 창을 앞으로 */
+async function raiseSlotWindow(pid: number | undefined): Promise<void> {
+  if (!pid) return;
+  if (process.platform === 'darwin') {
+    const { execFile } = await import('node:child_process');
+    const js = `ObjC.import('AppKit'); const a = $.NSRunningApplication.runningApplicationWithProcessIdentifier(${Math.trunc(pid)}); a.isNil() ? 'none' : String(a.activateWithOptions(3));`;
+    await new Promise<void>((r) => execFile('osascript', ['-l', 'JavaScript', '-e', js], { timeout: 4000 }, () => r()));
+  } else if (process.platform === 'win32') {
+    const { win32 } = await import('../taskbar/win32.js');
+    const w = win32();
+    const hwnd = w?.chromeWindowsOf(pid)[0];
+    if (w && hwnd) w.raise(hwnd);
+  }
+}
+
+/**
+ * 휴먼 입력: 탭이 화면에 보이는지. 보이지 않으면(숨음·응답 없음) 사람 아닌 지름길로 넘어가지 않고 멈춘다.
+ * 휴먼이 아니면 보이는지만 돌려준다 (예전 그대로).
+ */
+async function shownFor(s: PageSession): Promise<boolean> {
+  let v = await s.visibility();
+  if (!s.human) return v === 'visible';
+  if (v === 'unknown' && !s.dialog) v = await s.visibility(6000);
+  if (v === 'visible' || s.dialog) return v === 'visible';
+  throw new CdpmError(`Stopped (human input): the tab is not showing on screen (${v === 'hidden' ? 'it went to the background' : 'the page is not responding'}), so nothing was done (no non-human shortcut was used). Retry; if it keeps happening, check the slot window.`);
+}
+
+/** 휴먼 입력 중 맨 앞 확인 기록 (슬롯별 마지막 확인 시각: 키는 너무 자주 묻지 않게) */
+const frontCheckedAt = new Map<number, number>();
+const frontLost = new Map<number, string>();
+const frontPending = new Set<number>();
+const NOT_FRONT = 'Stopped (human input): another window came to the front during this action, so the rest was not done (a person can only use the window in front). Tell the user, then retry when they are done.';
+const TAB_GONE = 'Stopped (human input): this tab went to the background during this action (another tab came to the front), so the rest was not done. Retry.';
+/** 창이 OS 맨 앞이고 이 탭이 그 창에서 보이는 탭인지. 아니면 멈출 문구 */
+async function frontProblem(s: PageSession, pid: number): Promise<string | undefined> {
+  const [ok, v] = await Promise.all([osFront(pid), s.evaluate<string>('document.visibilityState', { timeoutMs: 1500 }).then((r) => r.value, () => undefined)]);
+  if (ok === false) return NOT_FRONT;
+  if (v === 'hidden') return TAB_GONE;
+  return undefined;
+}
+async function ensureStillFront(s: PageSession, always: boolean) {
+  const rec = readRegistry().slots[String(s.slot)];
+  if (!rec?.pid || rec.headless) return;
+  const lost = frontLost.get(s.slot);
+  if (lost) { frontLost.delete(s.slot); throw new CdpmError(lost); }
+  // 누르기는 매번 확인하고 기다린다 (누르기 하나는 잠깐 늦어도 티가 안 난다).
+  // 키·휠은 시각표대로 이어 보내야 해서 기다리지 않는다: 뒤에서 확인하고(윈도우 0.1초, 맥 0.7초마다) 결과는 다음 키·휠에서 본다
+  // (기다리면 그동안 밀린 키·휠이 한꺼번에 몰려 나가 사람 박자가 깨진다)
+  if (always) {
+    const p = await frontProblem(s, rec.pid);
+    frontCheckedAt.set(s.slot, Date.now());
+    if (p) throw new CdpmError(p);
+    return;
+  }
+  const last = frontCheckedAt.get(s.slot) ?? 0;
+  if (frontPending.has(s.slot) || Date.now() - last < (process.platform === 'win32' ? 100 : 700)) return;
+  frontPending.add(s.slot);
+  frontCheckedAt.set(s.slot, Date.now());
+  const gen = frontGen.get(s.slot) ?? 0;
+  void frontProblem(s, rec.pid).then((p) => { if (p && (frontGen.get(s.slot) ?? 0) === gen) frontLost.set(s.slot, p); }, () => undefined).finally(() => frontPending.delete(s.slot));
+}
+/** 조작마다 세대를 나눈다: 지난 조작에서 늦게 끝난 확인 결과가 다음 조작을 멈추지 않게 */
+const frontGen = new Map<number, number>();
+/** 새 조작을 시작할 때: 지난 조작에서 남은 '맨 앞 아님' 결과는 버린다 (그 사이 다시 앞으로 가져왔다) */
+export function resetFrontWatch(slot: number) { frontLost.delete(slot); frontGen.set(slot, (frontGen.get(slot) ?? 0) + 1); }
+
+/** 지금 화면 맨 앞 프로그램이 이 프로세스인지 (OS 기준). 알 수 없으면(다른 OS·실패) undefined */
+async function osFront(pid: number | undefined): Promise<boolean | undefined> {
+  if (!pid) return undefined;
+  if (process.platform === 'darwin') {
+    const { execFile } = await import('node:child_process');
+    const out = await new Promise<string>((r) => execFile('osascript', ['-l', 'JavaScript', '-e', "ObjC.import('AppKit'); String($.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier)"], { timeout: 3000 }, (e, so) => r(e ? '' : String(so).trim())));
+    return out ? Number(out) === pid : undefined;
+  }
+  if (process.platform === 'win32') {
+    const w = (await import('../taskbar/win32.js')).win32();
+    return w ? w.foregroundPid() === pid : undefined;
+  }
+  return undefined;
+}
+
+/**
+ * 휴먼 입력: 조작·캡처 전에 그 탭을 앞으로, 창을 실제 화면 맨 앞(OS 포그라운드)으로 가져온다 (포커스를 흉내 내지 않음).
+ * 판정은 페이지의 hasFocus가 아니라 OS의 맨 앞 프로그램으로 한다 (윈도우에서는 창이 못 올라와도 hasFocus가 true가 된다: 실측).
+ * 창이 최소화돼 있거나, 올려도 맨 앞이 안 되거나 보이지 않으면(화면 잠김 등) stopped에 이유를 담아 돌려준다.
+ */
+export async function humanBringToFront(s: PageSession, browser: CdpConnection): Promise<{ stopped?: string; switchedTab?: boolean; raisedWindow?: boolean }> {
+  const win = await browser.send<{ windowId: number }>('Browser.getWindowForTarget', { targetId: s.targetId }, 3000).catch(() => undefined);
+  const bounds = async () => win ? (await browser.send<{ bounds: { windowState?: string; left?: number; top?: number; width?: number; height?: number } }>('Browser.getWindowBounds', { windowId: win.windowId }, 3000).catch(() => undefined))?.bounds : undefined;
+  if ((await bounds())?.windowState === 'minimized') return { stopped: 'the slot window is minimized (restore it first).' };
+  const rec = readRegistry().slots[String(s.slot)];
+  const pid = rec?.pid;
+  const state = async () => (await s.evaluate<{ v: string; f: boolean }>('({ v: document.visibilityState, f: document.hasFocus() })', { timeoutMs: 2000 }).catch(() => undefined))?.value;
+  // 창 없는(헤드리스) 슬롯은 OS 창이 없다 (휴먼은 시험용으로만 켜짐) → 페이지 상태로만 본다
+  const front = async () => (rec?.headless ? undefined : await osFront(pid)) ?? (await state())?.f ?? false;
+  const first = await state();
+  if (rec?.headless) return first?.v === 'visible' ? {} : { stopped: 'the tab is hidden.' };
+  const firstFront = await front();
+  if (first?.v === 'visible' && firstFront) return {};
+  const waitFor = async (ok: () => Promise<boolean>) => {
+    for (let i = 0; i < 15; i++) { if (await ok()) return true; await sleep(100); s.forgetVisibility(); }
+    return ok();
+  };
+  const visible = async () => (await state())?.v === 'visible';
+  // 1) 크롬에게 이 탭과 창을 앞으로 (탭 전환 + 창 활성화)
+  await s.send('Page.bringToFront', {}, 3000).catch(() => undefined);
+  await waitFor(async () => (await visible()) && (await front()));
+  // 2) 맨 앞이 아니면 OS에게 그 창을 앞으로
+  if (!(await front())) {
+    await raiseSlotWindow(pid);
+    await waitFor(front);
+    // 슬롯에 창이 여럿이면(팝업 등) OS가 다른 크롬 창을 올렸을 수 있다 → 크롬이 앞에 온 뒤 이 탭의 창을 다시 맨 위로
+    await s.send('Page.bringToFront', {}, 3000).catch(() => undefined);
+  }
+  if (!(await front())) return { stopped: 'the slot window could not be brought to the front of the screen (the screen may be locked, or another app is holding the focus).' };
+  // 3) 맨 앞인데 페이지가 아직 숨음으로 알면(완전히 가려졌다가 올라온 창): 창을 1px 옮겼다 되돌려 Chrome이 다시 계산하게 한다
+  if (!(await waitFor(visible)) && win) {
+    const b = await bounds();
+    if (b?.left !== undefined) {
+      await browser.send('Browser.setWindowBounds', { windowId: win.windowId, bounds: { left: b.left + 1 } }, 3000).catch(() => undefined);
+      await browser.send('Browser.setWindowBounds', { windowId: win.windowId, bounds: { left: b.left } }, 3000).catch(() => undefined);
+    }
+    await waitFor(visible);
+  }
+  if (!(await visible())) return { stopped: 'the tab still can\'t be seen after bringing it to the front (the window is covered or the screen is locked).' };
+  return { switchedTab: first?.v !== 'visible', raisedWindow: first?.v === 'visible' && !firstFront };
+}
+
+/**
+ * 좌표로 누르기 (그림판·지도·차트·그림으로 그린 시계처럼 누를 곳이 요소가 아닌 경우).
+ * ref를 주면 그 요소의 왼쪽 위 기준 (x, y) CSS px, 안 주면 화면(보이는 영역) 기준 CSS px.
+ * 휴먼 입력이면 다른 클릭과 같이 휠·휘어진 경로·멈칫·누르는 시간이 사람처럼 들어간다.
+ */
+export async function clickAt(s: PageSession, agent: string, ref: string | undefined, x: number, y: number, double = false): Promise<string> {
+  await s.ensureNoDialog();
+  // 마지막 스크린샷 뒤 창 크기가 바뀌었으면 그 그림에서 고른 x/y는 다른 곳을 가리킨다 → 누르지 않는다 (아무것도 움직이기 전에)
+  const changed = sizeChanged(s, await viewSize(s));
+  if (changed) throw new CdpmError(changed);
+  const visible = (await shownFor(s));
+  let px = x, py = y, label = `(${x}, ${y})`;
+  let recheck: Recheck = async () => {
+    const c = sizeChanged(s, await viewSize(s));
+    if (c) throw new CdpmError(c);
+    return { x: px, y: py };
+  };
+  if (ref) {
+    const t = targetOf(s, agent, ref);
+    const located = await locate(s, t);
+    const { fs } = located;
+    try {
+      if (s.human && visible) await humanScrollIntoView(s, fs, t, fs === s ? undefined : await frameOffset(s, t).catch(() => located), located.rect);
+      await ensureInView(fs, t.backendNodeId, s.human);
+      const b = await clickBox(fs, t.backendNodeId).catch(() => undefined);
+      if (!b) throw new CdpmError(`[${ref}] has no size on screen (it may be hidden).`);
+      const w = Math.round(b.r - b.l), h = Math.round(b.b - b.t);
+      if (x < 0 || y < 0 || x > w || y > h) throw new CdpmError(`Not clicked: (${x}, ${y}) is outside [${ref}] (its on-screen box is ${w}×${h} CSS px; x/y count from that box's top-left, as seen in a screenshot).`);
+      const off = fs === s ? { dx: located.dx, dy: located.dy } : await frameOffset(s, t).catch(() => located);
+      px = b.l + x + off.dx;
+      py = b.t + y + off.dy;
+      label = `[${ref}] at (${x}, ${y})`;
+      // 누르기 직전 다시 잰다: 자리만 옮겼으면 따라가고, 크기가 바뀌었으면(캔버스가 늘거나 줄면 같은 x/y가 다른 그림을 가리킨다) 누르지 않는다
+      recheck = async () => {
+        const c = sizeChanged(s, await viewSize(s));
+        if (c) throw new CdpmError(c);
+        const b2 = await clickBox(fs, t.backendNodeId).catch(() => undefined);
+        if (!b2) throw new CdpmError(`Not clicked: [${ref}] disappeared from the screen before the click.`);
+        const w2 = Math.round(b2.r - b2.l), h2 = Math.round(b2.b - b2.t);
+        if (Math.abs(w2 - w) > 1 || Math.abs(h2 - h) > 1) throw new CdpmError(`Not clicked: [${ref}] changed size on screen just before the click (was ${w}×${h}, now ${w2}×${h2} CSS px), so (${x}, ${y}) no longer points at the same spot. Take browser_screenshot again and pick x/y from it.`);
+        const o2 = fs === s ? off : await frameOffset(s, t).catch(() => off);
+        const p = { x: b2.l + x + o2.dx, y: b2.t + y + o2.dy };
+        return Math.hypot(p.x - px, p.y - py) > 2 ? inViewOrThrow(s, p, `[${ref}] at (${x}, ${y})`) : p;
+      };
+    } finally {
+      await release(fs);
+    }
+  }
+  const vp = (await s.evaluate<{ w: number; h: number }>('({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value;
+  if (vp && (px < 0 || py < 0 || px > vp.w || py > vp.h)) throw new CdpmError(`Not clicked: (${Math.round(px)}, ${Math.round(py)}) is outside the visible area (${vp.w}×${vp.h} CSS px). Scroll first, or give x/y inside it.`);
+  // 그 자리에 무엇이 있는지 (결과에 알리고, 다른 프로그램을 띄우는 링크면 누르지 않는다)
+  let what = '';
+  const node = await nodeAt(s, px, py);
+  if (node) {
+    const obj = await s.inWorld(undefined, async (executionContextId) => (await send<{ object: { objectId: string } }>(s, 'DOM.resolveNode', { backendNodeId: node, executionContextId, objectGroup: 'cdpm' })).object.objectId).catch(() => undefined);
+    if (obj) {
+      const r = await callOn<{ desc: string; href: string }>(s, obj, `function () {
+        const el = this.nodeType === 1 ? this : this.parentElement;
+        if (!el) return { desc: '', href: '' };
+        const a = el.closest('a[href]');
+        const h = a ? a.href : '';
+        return { desc: '<' + el.tagName.toLowerCase() + (el.id ? '#' + el.id : '') + '>', href: typeof h === 'string' ? h : (h && h.baseVal) || '' };
+      }`).catch(() => undefined);
+      const ext = r?.href ? externalScheme(r.href) : undefined;
+      if (ext) throw new CdpmError(`Not clicked: that spot is a ${ext} link (${r!.href.slice(0, 80)}); clicking would launch another program on the user's PC.`);
+      if (r?.desc) what = ` on ${r.desc}${/^<i?frame/.test(r.desc) ? ' (inside that frame)' : ''}`;
+    }
+    await release(s);
+  }
+  const note = await settleAfter(s, () => mouseClick(s, px, py, double ? 2 : 1, visible, recheck));
+  return `${double ? 'Double-clicked' : 'Clicked'} ${label}${what}${note}${downloadNote(s)}`;
+}
+
 export async function click(s: PageSession, agent: string, ref: string, double = false): Promise<string> {
   await s.ensureNoDialog();
   const t = targetOf(s, agent, ref);
-  const { fs, dx, dy } = await locate(s, t);
+  const located = await locate(s, t);
+  const { fs, dx, dy } = located;
   try {
     const obj = await objectOf(fs, t);
     const info = await describe(fs, obj, ref);
@@ -555,11 +1044,23 @@ export async function click(s: PageSession, agent: string, ref: string, double =
     if (ext) {
       throw new CdpmError(`Not clicked: [${ref}] is a ${ext} link (${href.slice(0, 80)}); clicking would launch another program on the user's PC (mail, phone, app, etc.).`);
     }
-    const visible = (await s.visibility()) === 'visible';
-    const local = await clickPoint(fs, t.backendNodeId);
+    const visible = (await shownFor(s));
+    if (s.human && visible) await humanScrollIntoView(s, fs, t, fs === s ? undefined : await frameOffset(s, t).catch(() => ({ dx, dy })), located.rect);
+    const local = await clickPoint(fs, t.backendNodeId, s.human);
     // iframe 안 요소: 요소를 보이게 하느라 바깥 페이지가 스크롤됐을 수 있으니 위치 차이를 다시 잰다
     const off = fs === s ? { dx, dy } : await frameOffset(s, t).catch(() => ({ dx, dy }));
     const x = local.x + off.dx, y = local.y + off.dy;
+    // 누르기 직전 다시 잴 기준: 요소 칸 안에서 누를 자리의 비율 (창 크기가 바뀌어 요소가 옮겨지거나 늘어나도 같은 자리를 누른다)
+    const box0 = await clickBox(fs, t.backendNodeId).catch(() => undefined);
+    const recheck: Recheck | undefined = box0 && (async () => {
+      const b = await clickBox(fs, t.backendNodeId).catch(() => undefined);
+      if (!b) throw new CdpmError(`Not clicked: [${ref}] disappeared from the screen before the click.`);
+      const o = fs === s ? off : await frameOffset(s, t).catch(() => off);
+      const fx = box0.r > box0.l ? (local.x - box0.l) / (box0.r - box0.l) : 0.5;
+      const fy = box0.b > box0.t ? (local.y - box0.t) / (box0.b - box0.t) : 0.5;
+      const p = { x: b.l + fx * (b.r - b.l) + o.dx, y: b.t + fy * (b.b - b.t) + o.dy };
+      return Math.hypot(p.x - x, p.y - y) > 2 ? inViewOrThrow(s, p, `[${ref}]`) : p; // 움직였을 때만 화면 밖으로 밀렸는지 본다
+    });
     const cover = await coveringElement(fs, t, obj, local.x, local.y);
     if (cover && 'blocked' in cover) throw new CdpmError(`Not clicked: ${cover.blocked} is covering [${ref}]. Close the popup or scroll, then retry.`);
     // iframe 안 요소인데 바깥 페이지의 팝업·덮개가 그 자리를 가리고 있으면 누르지 않는다
@@ -575,7 +1076,7 @@ export async function click(s: PageSession, agent: string, ref: string, double =
     if (fs !== s) await fs.send('Page.setInterceptFileChooserDialog', { enabled: true }, 3000).catch(() => undefined);
     let note: string;
     try {
-      note = await settleAfter(s, () => mouseClick(s, x, y, double ? 2 : 1, visible));
+      note = await settleAfter(s, () => mouseClick(s, x, y, double ? 2 : 1, visible, recheck));
       if (!chooser) await fs.evaluate('0', { timeoutMs: 3000 }).catch(() => undefined);
     } finally {
       offChooser();
@@ -609,21 +1110,40 @@ A file chooser tried to open; it was held back from the user's screen. Use brows
 }
 
 async function pressCombo(s: PageSession, combo: KeyCombo) {
+  if (!s.human) return pressComboOnce(s, combo);
+  // 휴먼 입력: 도중에 멈춰도(다른 창이 앞으로·일시정지) 누른 키를 떼고 끝낸다
+  const down: { key: string; code: string; keyCode: number }[] = [];
+  const track = async (m: string, p: Record<string, unknown>) => {
+    await send(s, m, p);
+    const k = { key: String(p.key), code: String(p.code), keyCode: Number(p.windowsVirtualKeyCode) };
+    if (p.type === 'keyUp') { const i = down.findIndex((d) => d.code === k.code); if (i >= 0) down.splice(i, 1); } else down.push(k);
+  };
+  try {
+    await pressComboOnce(s, combo, track);
+  } catch (e) {
+    for (const k of down.reverse()) await s.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k.key, code: k.code, windowsVirtualKeyCode: k.keyCode, modifiers: 0 }, 3000).catch(() => undefined);
+    throw e;
+  }
+}
+async function pressComboOnce(s: PageSession, combo: KeyCombo, sendKey: (m: string, p: Record<string, unknown>) => Promise<unknown> = (m, p) => send(s, m, p)) {
   for (const m of combo.modifierKeys) {
-    await send(s, 'Input.dispatchKeyEvent', { type: 'rawKeyDown', key: m.key, code: m.code, windowsVirtualKeyCode: m.keyCode, modifiers: combo.modifiers });
+    await sendKey('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: m.key, code: m.code, windowsVirtualKeyCode: m.keyCode, modifiers: combo.modifiers });
+    if (s.human) await humanSleep(30, 90);
   }
   const { main } = combo;
   // 조합키(Shift 제외)가 있으면 글자를 입력하지 않는다. Shift만 누른 글자 키는 Shift를 누른 글자가 들어간다 (Shift+a → A, Shift+1 → !).
   const shiftOnly = combo.modifiers === 8 && main.text?.length === 1;
   const text = combo.modifiers & ~8 ? undefined : shiftOnly ? shiftedChar(main.text!) : main.text;
   const commands = IS_MAC ? macCommands(combo) : [];
-  await send(s, 'Input.dispatchKeyEvent', {
+  await sendKey('Input.dispatchKeyEvent', {
     type: text ? 'keyDown' : 'rawKeyDown', key: shiftOnly && text ? text : main.key, code: main.code, windowsVirtualKeyCode: main.keyCode,
     modifiers: combo.modifiers, ...(text ? { text, unmodifiedText: text } : {}), ...(commands.length ? { commands } : {}),
   });
-  await send(s, 'Input.dispatchKeyEvent', { type: 'keyUp', key: main.key, code: main.code, windowsVirtualKeyCode: main.keyCode, modifiers: combo.modifiers });
+  if (s.human) await humanSleep(45, 120); // 키를 누르고 있는 시간
+  await sendKey('Input.dispatchKeyEvent', { type: 'keyUp', key: main.key, code: main.code, windowsVirtualKeyCode: main.keyCode, modifiers: combo.modifiers });
   for (const m of [...combo.modifierKeys].reverse()) {
-    await send(s, 'Input.dispatchKeyEvent', { type: 'keyUp', key: m.key, code: m.code, windowsVirtualKeyCode: m.keyCode, modifiers: 0 });
+    if (s.human) await humanSleep(20, 70);
+    await sendKey('Input.dispatchKeyEvent', { type: 'keyUp', key: m.key, code: m.code, windowsVirtualKeyCode: m.keyCode, modifiers: 0 });
   }
 }
 
@@ -641,7 +1161,7 @@ export async function pressKey(s: PageSession, key: string): Promise<string> {
   }
   const combo = parseCombo(key);
   if (!combo) throw new CdpmError(`Unknown key: "${key}". E.g. Enter, Tab, Escape, ArrowDown, Control+A. Supported: ${KNOWN_KEYS.join(', ')}, or a single character`);
-  const human = await humanFocusNote(s);
+  const human = (s.human ? '' : await humanFocusNote(s));
   const note = await settleAfter(s, () => pressCombo(s, combo));
   return `Pressed ${key}${note}${human}`;
 }
@@ -666,8 +1186,98 @@ async function setDateLike(s: PageSession, obj: string, info: ElementInfo, text:
   return `Typed [${ref}] ${JSON.stringify(text)} (value set directly on ${info.dateType} input)`;
 }
 
+/**
+ * 휴먼 입력의 날짜·시간 칸: 스크립트로 값을 넣지 않고 사람처럼 칸 왼쪽(첫 부분)을 눌러 숫자를 친다.
+ * 칸 안 순서(연/월/일, 오전·오후)는 브라우저 언어를 따른다. 오전·오후는 화살표 키로 고른다. 결과가 다르면 오류로 알린다 (스크립트로 고치지 않음).
+ */
+async function setDateLikeHuman(s: PageSession, fs: PageSession, obj: string, info: ElementInfo, text: string, ref: string, t: RefTarget, located: Located): Promise<string> {
+  const type = info.dateType!;
+  // ref가 칸 안의 한 부분(연도·월 등)이면 칸 전체(<input>)를 기준으로 한다
+  if (info.inDateHost) {
+    const host = await callOnObject(fs, obj, 'function () { return this.getRootNode().host; }');
+    if (!host) throw new CdpmError(`[${ref}]: date/time input not found.`);
+    const { node } = await send<{ node: { backendNodeId: number } }>(fs, 'DOM.describeNode', { objectId: host });
+    obj = host;
+    t = { ...t, backendNodeId: node.backendNodeId };
+  }
+  // 읽기 전용·잠긴 칸(사이트 달력 고르개 등)은 치지 않는다
+  if (await callOn<boolean>(fs, obj, 'function () { return !!(this.readOnly || this.disabled); }').catch(() => false)) {
+    throw new CdpmError(`Not typed: [${ref}] is read-only. It is usually a calendar or clock picker the site opens on click: browser_click [${ref}], take a snapshot, then click the month arrows / day / hour / minute in the picker (browser_drag for a clock hand).`);
+  }
+  if (type === 'color') {
+    throw new CdpmError(`[${ref}] is a color input. It has no number fields to type into (only a color picker popup), and human input is on, so it was not set by script. Turn human input off for this step or set it by hand.`);
+  }
+  const re: Record<string, RegExp> = { week: /^(\d{4})-W(\d{2})$/, date: /^(\d{4})-(\d{2})-(\d{2})$/, month: /^(\d{4})-(\d{2})$/, time: /^(\d{2}):(\d{2})$/, 'datetime-local': /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})$/ };
+  const m = re[type]?.exec(text);
+  if (!m) throw new CdpmError(`[${ref}] is a ${type} input. Wrong format, not set. Format: ${DATE_FORMAT[type] ?? type}`);
+  const want: Record<string, string> = {};
+  if (type === 'week') { want.year = m[1]; want.week = m[2]; } else if (type === 'time') { want.hour = m[1]; want.minute = m[2]; } else { want.year = m[1]; want.month = m[2]; if (m[3]) want.day = m[3]; if (m[4]) { want.hour = m[4]; want.minute = m[5]; } }
+  const loc = (await fs.evaluate<{ date: string[]; time: string[]; h12: boolean }>(`(() => {
+    const l = navigator.language;
+    const date = new Intl.DateTimeFormat(l, { year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(2000, 10, 22)).map((p) => p.type).filter((x) => x !== 'literal');
+    const tf = new Intl.DateTimeFormat(l, { hour: 'numeric', minute: '2-digit' });
+    const time = tf.formatToParts(new Date(2000, 0, 1, 15, 5)).map((p) => p.type).filter((x) => x !== 'literal');
+    return { date, time, h12: !!tf.resolvedOptions().hour12 };
+  })()`, { timeoutMs: 3000 })).value!;
+  // 주 칸은 언어마다 "41번째 주, 2026" / "2026년 41주"처럼 순서가 달라, 주 → 연도로 쳐 보고 안 맞으면 연도 → 주로 다시 친다
+  let order = type === 'week' ? ['week', 'year'] : [...(type === 'time' ? [] : loc.date.filter((p) => p in want)), ...(want.hour ? loc.time : [])];
+  // 칸 왼쪽 끝(첫 부분)을 누른다 (오른쪽 달력 단추는 피한다)
+  if (s.human && (await shownFor(s))) await humanScrollIntoView(s, fs, t, fs === s ? undefined : await frameOffset(s, t).catch(() => located), located.rect);
+  await clickPoint(fs, t.backendNodeId, s.human);
+  const quads = (await send<{ quads: number[][] }>(fs, 'DOM.getContentQuads', { backendNodeId: t.backendNodeId })).quads;
+  const q = quads.find((x) => area(x) > 1)!;
+  const off = fs === s ? { dx: located.dx, dy: located.dy } : await frameOffset(s, t).catch(() => located);
+  const left = Math.min(q[0], q[6]), top = Math.min(q[1], q[3]), bottom = Math.max(q[5], q[7]);
+  const at = { x: Math.round(left + rand(5, 14) + off.dx), y: Math.round((top + bottom) / 2 + rand(-3, 3) + off.dy) };
+  await mouseClick(s, at.x, at.y, 1, (await shownFor(s)));
+  await humanSleep(150, 400);
+  const hour = Number(want.hour ?? 0);
+  const typed = (seg: string) => seg === 'hour' && loc.h12 ? String(hour % 12 || 12).padStart(2, '0') : want[seg];
+  const sendS = (mm: string, pp: Record<string, unknown>) => send(s, mm, pp);
+  const value = () => callOn<string>(fs, obj, 'function () { return this.value; }');
+  for (const seg of order) {
+    if (seg === 'dayPeriod') {
+      // 오전·오후: 빈 칸에서 위 화살표는 오전, 아래 화살표는 오후 (이미 값이 있으면 바뀐다 → 맨 끝에 확인해 다시 맞춘다)
+      await pressCombo(s, parseCombo(hour >= 12 ? 'ArrowDown' : 'ArrowUp')!);
+      await humanSleep(120, 300);
+      if (seg !== order.at(-1)) { await pressCombo(s, parseCombo('ArrowRight')!); await humanSleep(100, 250); }
+      continue;
+    }
+    if (s.human) await humanTypeText(s, sendS, typed(seg), { typos: false }); else await typeChars(s, typed(seg));
+    await humanSleep(60, 200);
+    // 연도 칸은 6자리까지 받아서 4자리를 쳐도 다음 칸으로 넘어가지 않는다 → 사람처럼 오른쪽 화살표로 넘긴다
+    if (seg === 'year' && seg !== order.at(-1)) { await pressCombo(s, parseCombo('ArrowRight')!); await humanSleep(90, 220); }
+  }
+  let now = await value();
+  // 오전·오후가 반대로 들어갔으면 그 부분으로 가서 한 번 더 바꾼다
+  if (now !== text && loc.h12 && order.includes('dayPeriod')) {
+    await mouseClick(s, at.x, at.y, 1, (await shownFor(s)));
+    for (let i = 0; i < order.indexOf('dayPeriod'); i++) { await pressCombo(s, parseCombo('ArrowRight')!); await humanSleep(90, 220); }
+    await pressCombo(s, parseCombo('ArrowUp')!);
+    await humanSleep(150, 300);
+    now = await value();
+  }
+  if (now !== text && type === 'week') {
+    order = ['year', 'week'];
+    await mouseClick(s, at.x, at.y, 1, (await shownFor(s)));
+    await humanSleep(150, 400);
+    for (const seg of order) {
+      if (s.human) await humanTypeText(s, sendS, want[seg], { typos: false }); else await typeChars(s, want[seg]);
+      await humanSleep(60, 200);
+      if (seg === 'year') { await pressCombo(s, parseCombo('ArrowRight')!); await humanSleep(90, 220); }
+    }
+    now = await value();
+  }
+  if (now !== text) throw new CdpmError(`[${ref}] ${type} input: typed with keys but the field shows ${JSON.stringify(now)} instead of ${JSON.stringify(text)}. Human input is on, so it was not fixed by script. Check the field and retry, or turn human input off for this step.`);
+  return `Typed [${ref}] ${JSON.stringify(text)} (${s.human ? 'human input: ' : ''}typed into the ${type} field with keys)`;
+}
+
 /** 글자마다 진짜 키 이벤트(keydown → keypress → input → keyup)를 보낸다. 사람이 친 것과 같은 이벤트 순서. */
 async function typeChars(s: PageSession, text: string) {
+  if (s.human) {
+    if (s.composing && !(await compositionOpen(s))) s.composing = ''; // 크롬이 이미 끝낸 조합은 이어 치지 않는다
+    return humanTypeText(s, (m, p) => send(s, m, p), text, { keepOpen: () => watchComposition(s) });
+  }
   // Windows 줄바꿈(\r\n)은 Enter 한 번이다 (글자마다 Enter를 누르면 두 번 눌린다)
   for (const ch of text.replace(/\r\n?/g, '\n')) {
     const { def, shift } = charKey(ch);
@@ -687,30 +1297,57 @@ async function typeChars(s: PageSession, text: string) {
 export async function type(s: PageSession, agent: string, ref: string, text: string, clear: boolean, submit: boolean, fast = false): Promise<string> {
   await s.ensureNoDialog();
   const t = targetOf(s, agent, ref);
-  const { fs, dx, dy } = await locate(s, t);
+  const located = await locate(s, t);
+  const { fs, dx, dy } = located;
   try {
     const obj = await objectOf(fs, t);
     const info = await describe(fs, obj, ref);
     if (info.dateType) {
-      const msg = await setDateLike(fs, obj, info, text, ref);
+      const msg = s.human ? await setDateLikeHuman(s, fs, obj, info, text, ref, t, located) : await setDateLike(fs, obj, info, text, ref);
       return submit ? msg + (await settleAfter(s, () => pressCombo(s, parseCombo('Enter')!))) : msg;
     }
     if (info.select) throw new CdpmError(`[${ref}] is a dropdown (<select>). Use browser_select.`);
+    // 휴먼 입력으로 칠 수 없는 글자(다른 언어 입력기·이모지 등)가 있으면 칸을 건드리기 전에 멈추고 알린다
+    if (s.human && !info.dateType) {
+      const bad = unsupportedForHuman(text);
+      if (bad.length) throw new CdpmError(`Not typed (human input): ${bad.slice(0, 10).map((c) => JSON.stringify(c)).join(' ')} can't be typed like a person here (other-language input methods such as Japanese/Chinese, emoji and other symbols are not emulated). Tell the user this text needs those characters and ask how to proceed (type it by hand, or turn human input off for this step).`);
+    }
+    // 사이트가 만든 달력·시계 고르개: 칸은 읽기 전용이고 눌러서 연 뒤 날짜·시각을 누르는 방식 (치면 안 들어가고, 스크립트로 넣지도 않는다)
     if (info.fileInput) throw new CdpmError(`[${ref}] is a file input. Use browser_upload(ref="${ref}", files=[path]).`);
 
-    await send(fs, 'DOM.scrollIntoViewIfNeeded', { backendNodeId: t.backendNodeId }).catch((e) => {
-      if (e instanceof DialogInterrupt) throw e;
-    });
+    const humanType = s.human;
+    if (humanType && (await shownFor(s))) await humanScrollIntoView(s, fs, t, fs === s ? undefined : await frameOffset(s, t).catch(() => ({ dx, dy })), located.rect);
+    await ensureInView(fs, t.backendNodeId, humanType);
+    // 휴먼 입력: 칸을 마우스로 눌러서 포커스한다 (이미 그 칸에 커서가 있으면 그대로)
+    const focusedAlready = humanType && await callOn<boolean>(fs, obj, 'function () { return document.activeElement === this || this.contains(document.activeElement); }').catch(() => false);
     try {
-      await send(fs, 'DOM.focus', { backendNodeId: t.backendNodeId });
+      if (humanType && !focusedAlready) throw new Error('human: click to focus');
+      if (!humanType) await send(fs, 'DOM.focus', { backendNodeId: t.backendNodeId });
     } catch (e) {
       if (e instanceof DialogInterrupt) throw e;
       // 포커스가 안 되는 요소면 클릭으로 포커스
-      const { x, y } = await clickPoint(fs, t.backendNodeId);
+      const { x, y } = await clickPoint(fs, t.backendNodeId, s.human);
       const off = fs === s ? { dx, dy } : await frameOffset(s, t).catch(() => ({ dx, dy }));
-      await mouseClick(s, x + off.dx, y + off.dy, 1, (await s.visibility()) === 'visible');
+      await mouseClick(s, x + off.dx, y + off.dy, 1, (await shownFor(s)));
     }
-    if (clear) {
+    // 휴먼 입력: 누른 뒤에도 읽기 전용이면 사이트가 만든 달력·시계 고르개다 (치면 안 들어가고, 스크립트로 넣지도 않는다).
+    // 누르면 읽기 전용이 풀리는 칸(자동완성 막기용)은 그대로 친다. 휴먼이 아니면 예전처럼 그냥 친다
+    if (humanType && info.readOnly && await callOn<boolean>(fs, obj, 'function () { return !!(this.readOnly || this.getAttribute("aria-readonly") === "true"); }').catch(() => true)) {
+      throw new CdpmError(`Not typed: [${ref}] is read-only (clicking it didn't make it typable). It is usually a calendar or clock picker the site opens on click: take a snapshot, then click the month arrows / day / hour / minute in the picker (browser_drag for a clock hand).`);
+    }
+    if (clear && humanType) {
+      // 휴먼 입력: 짧은 글은 커서를 끝에 두고 Backspace를 하나씩, 길면 전체 선택 단축키 뒤 Backspace (스크립트로 선택·지우지 않음)
+      const len = await callOn<number>(fs, obj, `function () {
+        const v = ('value' in this && typeof this.value === 'string') ? this.value : (this.innerText || '');
+        return [...v].length;
+      }`).catch(() => 99);
+      // 여러 줄이면 End는 그 줄 끝까지만 가므로 전체 선택으로 지운다
+      const multiLine = await callOn<boolean>(fs, obj, `function () { const v = ('value' in this && typeof this.value === 'string') ? this.value : (this.innerText || ''); return /\n/.test(v.replace(/\n+$/, '')); }`).catch(() => false);
+      const clearLen = multiLine ? Math.max(len, 13) : len;
+      // 클릭한 자리에 커서가 있으므로, 하나씩 지울 때는 End 키로 끝으로 보낸다
+      if (clearLen > 0 && clearLen <= 12) { await pressCombo(s, parseCombo(IS_MAC ? 'Meta+ArrowRight' : 'End')!); await humanSleep(80, 220); }
+      await humanClear(s, (m, p) => send(s, m, p), clearLen, () => pressCombo(s, parseCombo(IS_MAC ? 'Meta+a' : 'Control+a')!));
+    } else if (clear) {
       await callOn(fs, obj, `function () {
         if (typeof this.select === 'function' && ('value' in this)) { this.select(); return; }
         const r = document.createRange(); r.selectNodeContents(this);
@@ -719,7 +1356,8 @@ export async function type(s: PageSession, agent: string, ref: string, text: str
       await pressCombo(s, parseCombo('Backspace')!);
     }
     if (text) {
-      if (fast) await send(s, 'Input.insertText', { text });
+      // 휴먼 입력에서는 한꺼번에 넣기(fast)를 쓰지 않고 한 글자씩 친다
+      if (fast && !humanType) await send(s, 'Input.insertText', { text });
       else await typeChars(s, text);
     }
 
@@ -734,17 +1372,91 @@ export async function type(s: PageSession, agent: string, ref: string, text: str
       warn = `\n[warning] [${ref}] is not an input (${info.tag}); text was sent to the focused element. Check with a snapshot.`;
     }
     let note = '';
-    const human = await humanFocusNote(s);
+    const human = s.human ? '' : await humanFocusNote(s); // 휴먼 슬롯은 일부러 창을 맨 앞으로 가져와서 하므로 이 경고가 맞지 않다
     // 값이 다르면 잘못된 내용이 제출될 수 있으므로 Enter를 누르지 않는다
     const mismatch = warn.includes(VALUE_MISMATCH);
     if (submit && mismatch) note = '\nNot submitted (Enter) because the value differs. Check it, then retype or submit with browser_press_key.';
     else if (submit) note = await settleAfter(s, () => pressCombo(s, parseCombo('Enter')!));
     warn += human;
-    return `Typed [${ref}] ${JSON.stringify(text)}${clear ? ' (cleared first)' : ''}${fast ? ' (fast: inserted at once, no key events)' : ''}${submit && !mismatch ? ' + Enter' : ''}${warn}${note}`;
+    return `Typed [${ref}] ${JSON.stringify(text)}${clear ? ' (cleared first)' : ''}${fast && !humanType ? ' (fast: inserted at once, no key events)' : fast ? ' (human input: typed key by key, fast ignored)' : ''}${submit && !mismatch ? ' + Enter' : ''}${warn}${note}`;
   } finally {
     await release(fs);
   }
 }
+
+/**
+ * 맥 + 휴먼: 드롭다운을 눌러 목록(운영체제 메뉴)을 열고, 운영체제 키 입력(System Events)으로 방향키·Return을 눌러 고른다.
+ * 맥의 드롭다운 목록은 크롬 페이지가 아니라 운영체제 메뉴라 CDP 키를 받지 않는다 (실측).
+ * 운영체제 키는 맨 앞 프로그램으로 가므로, 누르기 직전마다 맨 앞이 이 슬롯 크롬인지 확인하고 아니면 멈춘다.
+ * 결과: 'ok' 골라짐 / 'focus' 다른 프로그램이 앞이라 멈춤 / 'denied' 손쉬운 사용 권한 없음 / 'miss' 골랐는데 값이 다름
+ */
+async function humanPickFromList(s: PageSession, fs: PageSession, selectObj: string, t: RefTarget, located: Located, want: number): Promise<'ok' | 'focus' | 'denied' | 'miss' | 'hidden' | { wrong: string }> {
+  const current = () => callOn<number>(fs, selectObj, 'function () { return this.selectedIndex; }');
+  const pid = readRegistry().slots[String(s.slot)]?.pid;
+  if (!pid) return 'focus';
+  // 목록은 고를 수 없는 항목(비활성, 비활성 묶음 안, 숨김)을 건너뛴다 → 고를 수 있는 항목만 세어 방향키 수를 정한다
+  const nav = await callOn<number[]>(fs, selectObj, `function () {
+    const g = (o) => o.parentElement && o.parentElement.tagName === 'OPTGROUP' ? o.parentElement : null;
+    return [...this.options].filter((o) => !o.disabled && !o.hidden && getComputedStyle(o).display !== 'none'
+      && !(g(o) && (g(o).disabled || g(o).hidden || getComputedStyle(g(o)).display === 'none'))).map((o) => o.index);
+  }`);
+  const wantPos = nav.indexOf(want);
+  if (wantPos < 0) return 'hidden'; // 목록에 안 보이는 항목: 목록을 열지 않는다
+  const { node } = await send<{ node: { backendNodeId: number } }>(fs, 'DOM.describeNode', { objectId: selectObj });
+  const p = await clickPoint(fs, node.backendNodeId, true);
+  const off = fs === s ? { dx: located.dx, dy: located.dy } : await frameOffset(s, t).catch(() => located);
+  await mouseClick(s, p.x + off.dx, p.y + off.dy, 1, true);
+  await humanSleep(350, 700); // 목록이 뜨고 사람이 훑어보는 시간
+  const from = await current();
+  const fromPos = nav.includes(from) ? nav.indexOf(from) : nav.filter((i) => i < from).length - 0.5;
+  const n = Math.ceil(Math.abs(wantPos - fromPos));
+  const wrongNow = async (): Promise<{ wrong: string } | undefined> => {
+    const now = await current();
+    if (now === want || now === from) return undefined;
+    return { wrong: await callOn<string>(fs, selectObj, 'function () { const o = this.options[this.selectedIndex]; return o ? o.text.trim() : ""; }').catch(() => '?') };
+  };
+  const done = async () => {
+    // 메뉴가 닫히고 값이 들어오기까지 조금 걸린다
+    for (let i = 0; i < 20; i++) { if ((await current()) === want) return true; await sleep(100); }
+    return false;
+  };
+  if (!IS_MAC) {
+    // 크롬이 그린 목록: CDP 키가 목록으로 간다
+    for (let i = 0; i < n; i++) { await pressCombo(s, parseCombo(want > from ? 'ArrowDown' : 'ArrowUp')!); await humanSleep(90, 220); }
+    await humanSleep(150, 350);
+    await pressCombo(s, parseCombo('Enter')!);
+    if (await done()) return 'ok';
+    const w = await wrongNow();
+    if (w) return w;
+    // 목록이 열린 채 남지 않게 닫는다 (남으면 나중에 다른 곳을 누를 때 그 값이 확정된다)
+    await pressCombo(s, parseCombo('Escape')!);
+    return 'miss';
+  }
+  const code = want > from ? 125 : 126; // 아래 / 위 화살표
+  const keys = [...Array(n).fill(code), 36]; // 마지막 Return
+  const delays = keys.map((_, i) => (i === keys.length - 1 ? rand(0.18, 0.4) : rand(0.09, 0.22)).toFixed(3));
+  // 하나의 스크립트로: 누르기 직전마다 맨 앞 프로그램 확인 → 키 → 사람 박자만큼 쉼
+  const osKeys = (list: number[], waits: number[]) => `ObjC.import('AppKit');
+    const se = Application('System Events');
+    const keys = ${JSON.stringify(list)}, delays = ${JSON.stringify(waits)};
+    let r = 'ok';
+    for (let i = 0; i < keys.length; i++) {
+      delay(delays[i]);
+      if ($.NSWorkspace.sharedWorkspace.frontmostApplication.processIdentifier !== ${Math.trunc(pid)}) { r = 'focus'; break; }
+      try { se.keyCode(keys[i]); } catch (e) { r = 'denied'; break; }
+    }
+    r;`;
+  const { execFile } = await import('node:child_process');
+  const run = (js: string) => new Promise<string>((res) => execFile('osascript', ['-l', 'JavaScript', '-e', js], { timeout: 15_000 }, (err, stdout, stderr) => res(err ? (/not allowed|권한|-1719|-25211|assistive/i.test(String(stderr)) ? 'denied' : 'focus') : String(stdout).trim())));
+  const out = await run(osKeys(keys, delays.map(Number)));
+  if (out === 'ok' && await done()) return 'ok';
+  const w = await wrongNow();
+  if (w) return w;
+  // 목록이 열린 채 남지 않게 Escape (맨 앞이 이 크롬일 때만: 다른 프로그램에 키를 보내지 않음)
+  await run(osKeys([53], [0.1]));
+  return out === 'ok' ? 'miss' : out as 'focus' | 'denied';
+}
+
 
 /**
  * <select>에서 항목 고르기 (값 또는 보이는 글자로).
@@ -753,7 +1465,8 @@ export async function type(s: PageSession, agent: string, ref: string, text: str
 export async function select(s: PageSession, agent: string, ref: string, option: string): Promise<string> {
   await s.ensureNoDialog();
   const t = targetOf(s, agent, ref);
-  const { fs } = await locate(s, t);
+  const located = await locate(s, t);
+  const { fs } = located;
   try {
     const obj = await objectOf(fs, t);
     const find = await callOn<{ ok: boolean; index?: number; label?: string; value?: string; options?: string[]; error?: string; multiple?: boolean }>(fs, obj, `function (want) {
@@ -774,6 +1487,28 @@ export async function select(s: PageSession, agent: string, ref: string, option:
     }
     // ref가 항목(<option>)이어도 포커스는 드롭다운(<select>)에 둔다 (항목은 포커스를 받지 못한다)
     const selectObj = await callOnObject(fs, obj, `function () { return this.tagName === 'SELECT' ? this : this.closest('select'); }`);
+    // 휴먼 입력: 포커스가 화면을 순간이동시키지 않게 먼저 휠로 화면 안에 가져온다
+    const humanVisible = s.human && (await shownFor(s));
+    if (humanVisible) await humanScrollIntoView(s, fs, t, fs === s ? undefined : await frameOffset(s, t).catch(() => located), located.rect);
+    let focusNote = '';
+    if (humanVisible && selectObj) {
+      // 휴먼: 사람처럼 드롭다운을 눌러 목록을 열고, 방향키로 옮겨 Enter로 고른다 (한글 항목도 된다).
+      // 맥은 목록이 운영체제 메뉴라 운영체제 키로, 윈도우 등은 크롬이 그린 목록이라 CDP 키로 (윈도우에서 라벨을 누르면 목록이 열려 버린다: 실측)
+      const before = await callOn<string>(fs, selectObj, 'function () { const o = this.options[this.selectedIndex]; return o ? o.text.trim() : ""; }').catch(() => '');
+      const picked = await humanPickFromList(s, fs, selectObj, t, located, find.index!).catch(async (e) => {
+        // 도중에 멈추면(다른 창이 앞으로 옴 등) 목록이 닫히면서 중간 항목이 들어갈 수 있다 → 바뀌었으면 함께 알린다
+        const now = await callOn<string>(fs, selectObj, 'function () { const o = this.options[this.selectedIndex]; return o ? o.text.trim() : ""; }').catch(() => before);
+        if (e instanceof CdpmError && now !== before) throw new CdpmError(`${e.message} Note: the dropdown [${ref}] now shows "${now}" (it was "${before}"): the list closed midway and kept that option. Tell the user.`);
+        throw e;
+      });
+      if (picked === 'hidden') throw new CdpmError(`Option "${find.label}" can't be picked in the list (it or its group is disabled or hidden), so a person can't pick it.`);
+      if (typeof picked === 'object') throw new CdpmError(`Picked the wrong option: the list now shows "${picked.wrong}" instead of "${find.label}" (the list skipped options differently than expected). Human input is on, so it was not corrected by script. Tell the user, or retry browser_select.`);
+      if (picked === 'ok') return `Selected [${ref}] "${find.label}" (value: ${find.value}) (human input: opened the list with a click and picked with arrow keys)`;
+      const why = picked === 'denied'
+        ? 'macOS did not allow the keyboard input (the app running CDPM needs Accessibility permission: System Settings → Privacy & Security → Accessibility)'
+        : picked === 'focus' ? 'another app came to the front, so no keys were sent there' : 'the list was operated but the value did not change';
+      throw new CdpmError(`Could not select "${find.label}" like a person: ${why}. Human input is on, so the value was not set by script. Tell the user: they can pick it by hand, or turn human input off for this step.`);
+    }
     await send(fs, 'DOM.focus', selectObj ? { objectId: selectObj } : { backendNodeId: t.backendNodeId });
     const current = () => callOn<number>(fs, obj, `function () { const sel = this.tagName === 'SELECT' ? this : this.closest('select'); return sel.selectedIndex; }`);
     const arrowDown = parseCombo('ArrowDown')!;
@@ -794,7 +1529,8 @@ export async function select(s: PageSession, agent: string, ref: string, option:
       if (next === idx) break; // 더 움직이지 않음 (끝이거나 막힘)
       idx = next;
     }
-    if (idx === find.index) return `Selected [${ref}] "${find.label}" (value: ${find.value})`;
+    if (idx === find.index) return `Selected [${ref}] "${find.label}" (value: ${find.value})${focusNote}`;
+    if (s.human) throw new CdpmError(`Could not select "${find.label}" with keys like a person${IS_MAC ? ' (on Mac, picking by typing only works for options starting with English letters or digits, and the opened list is a system menu CDPM can\'t click)' : ''}. Human input is on, so the value was not set by script (that would be a non-human change event). Tell the user: they can pick it by hand, or turn human input off for this step.`);
     // 키로 고르지 못한 경우(맥에서 앞글자가 같은 항목이 먼저 있을 때 등): 값을 직접 넣고 input/change 이벤트를 낸다 (이 이벤트는 isTrusted=false).
     const forced = await callOn<number>(fs, obj, `function (i) {
       const sel = this.tagName === 'SELECT' ? this : this.closest('select');
@@ -827,13 +1563,19 @@ const SCROLL_FN = (dy: number | null) => `(() => {
 
 export async function scroll(s: PageSession, agent: string, ref: string | undefined, dy: number | undefined): Promise<string> {
   await s.ensureNoDialog();
+  const human = s.human && (await shownFor(s));
   if (ref) {
     const t = targetOf(s, agent, ref);
-    const { fs } = await locate(s, t);
-    await send(fs, 'DOM.scrollIntoViewIfNeeded', { backendNodeId: t.backendNodeId });
-    return `Scrolled [${ref}] into view.`;
+    const located = await locate(s, t);
+    const { fs } = located;
+    if (human) await humanScrollIntoView(s, fs, t, fs === s ? undefined : await frameOffset(s, t).catch(() => located), located.rect);
+    if (human) await ensureInView(fs, t.backendNodeId, true);
+    else await send(fs, 'DOM.scrollIntoViewIfNeeded', { backendNodeId: t.backendNodeId }); // 휴먼이 아니면 예전 그대로 (실패하면 알린다)
+    return `Scrolled [${ref}] into view.${human ? ' (human input: mouse wheel)' : ''}`;
   }
   const amount = dy ?? 600;
+  // 휴먼 입력: 스크립트로 위치를 바꾸지 않고 사람 손처럼 휠로
+  if (human) return (await humanScroll(s, amount, true))!;
   // 휠 이벤트는 비동기로 늦게 적용돼 결과를 추측해야 한다 → 스크립트로 정확한 양을 즉시 움직이고 위치를 바로 확정한다.
   type ScrollInfo = { top: number; max: number; inner: boolean; frame: boolean; area: number };
   const info = async (move: number | null) => (await s.evaluate<ScrollInfo>(SCROLL_FN(move), { timeoutMs: 10_000 })).value!;
@@ -864,6 +1606,61 @@ export async function scroll(s: PageSession, agent: string, ref: string | undefi
   }
   const partial = moved < Math.abs(amount) - 1 ? ` (hit the end: ${moved} of ${Math.abs(amount)}px)` : '';
   return `Scrolled ${amount > 0 ? 'down' : 'up'} ${moved}px${partial} (${where}).`;
+}
+
+/** 휴먼 입력 스크롤: 화면 가운데 근처에 마우스를 두고 휠을 돌린다. 휠은 늦게 적용되므로 멈출 때까지 기다린 뒤 실제 위치를 알린다. */
+/**
+ * 휠로 스크롤 (스크립트로 위치를 바꾸지 않는다). 휴먼이든 아니든 사람 손처럼: 마우스를 굴릴 자리로 옮기고 트랙패드 쓸기·휠 칸 박자로.
+ * 사람이 아닌 모드에서 휠로 전혀 안 움직이면 null (부른 쪽이 마지막 수단으로 스크립트 스크롤)
+ */
+async function humanScroll(s: PageSession, amount: number, human = true): Promise<string | null> {
+  type ScrollInfo = { top: number; max: number; inner: boolean; frame: boolean; area: number };
+  const info = async () => (await s.evaluate<ScrollInfo>(SCROLL_FN(null), { timeoutMs: 10_000 })).value!;
+  const before = await info();
+  // 본문이 iframe 안에 있는 페이지면 가장 큰 iframe의 위치도 같이 본다 (휠은 마우스 아래 iframe을 움직인다)
+  let frame: { f: FrameReader; at: ScrollInfo } | undefined;
+  if (before.frame) {
+    for (const f of await frameReaders(s).catch(() => [])) {
+      const at = (await f.session.evaluate<ScrollInfo>(SCROLL_FN(null), { timeoutMs: 5000, frameId: f.frameId }).catch(() => undefined))?.value;
+      if (at && at.area > 0 && at.max > 0 && (!frame || at.area > frame.at.area)) frame = { f, at };
+    }
+  }
+  const frameInfo = async () => frame ? (await frame.f.session.evaluate<ScrollInfo>(SCROLL_FN(null), { timeoutMs: 5000, frameId: frame.f.frameId }).catch(() => undefined))?.value : undefined;
+  const pos = async () => {
+    const main = await info();
+    if (main.top !== before.top || !frame) return { a: main, b: before, inFrame: false };
+    const fa = await frameInfo();
+    return fa ? { a: fa, b: frame.at, inFrame: true } : { a: main, b: before, inFrame: false };
+  };
+  const vp = (await s.evaluate<{ w: number; h: number }>('({ w: innerWidth, h: innerHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value ?? { w: 1280, h: 800 };
+  const center = () => ({ x: Math.round(vp.w / 2 + Math.max(-vp.w / 6, Math.min(vp.w / 6, gauss() * vp.w / 14))), y: Math.round(vp.h / 2 + Math.max(-vp.h / 6, Math.min(vp.h / 6, gauss() * vp.h / 14))) });
+  const visible = (await shownFor(s));
+  // 안쪽 칸·iframe을 굴릴 때는 남은 스크롤 양까지만 (넘치면 남는 양이 바깥으로 새어 '휠 없는 스크롤'이 된다). 바깥 문서면 지나갈 iframe·안쪽 칸을 피한다
+  const target = frame ? frame.at : before.inner ? before : undefined;
+  // 페이지 전체를 굴릴 때는 마우스가 이미 화면 안쪽에 있으면 그 자리에서 굴린다
+  const at = target || !visible ? center() : wheelSpot(s, 0, 0, vp.w, vp.h, center);
+  let want = amount;
+  if (target) want = amount > 0 ? Math.min(amount, Math.max(0, target.max - target.top)) : -Math.min(-amount, target.top);
+  if (want) await humanWheel(s, (m, p) => send(s, m, p), at, want, async () => { const p = await pos(); return p.a.top; }, { path: visible, ...(target ? {} : { adjust: outerWheelAdjust(s) }), osWheel: osWheelFor(s) });
+  // 부드러운 스크롤이 끝날 때까지
+  let last = await pos();
+  for (let i = 0; i < 15; i++) {
+    await sleep(100);
+    const now = await pos();
+    if (now.a.top === last.a.top) break;
+    last = now;
+  }
+  const { a: after, b: start, inFrame } = last;
+  const where = `${inFrame ? 'inside iframe, ' : ''}${after.inner ? 'inner scroller ' : ''}pos ${start.top} → ${after.top} / max ${after.max}`;
+  const moved = Math.abs(after.top - start.top);
+  const edge = amount > 0 ? after.top >= after.max - 1 : after.top <= 0;
+  if (!moved && !human && !edge) return null; // 휠이 먹지 않음 (부른 쪽이 마지막 수단)
+  if (!moved && human && !edge) return `Did not scroll: the mouse wheel didn't move the page here (${where}; something under the mouse may be taking the wheel). Retry, or scroll a specific box with ref.`;
+  if (!moved) return `Can't scroll further (${amount > 0 ? 'at bottom' : 'at top'}, ${where}).`;
+  const off = Math.abs(moved - Math.abs(amount));
+  const atEnd = after.top >= after.max - 1 || after.top <= 0;
+  const note = off > 1 ? (moved < Math.abs(amount) && atEnd ? ` (hit the end: ${moved} of ${Math.abs(amount)}px)` : ` (asked ${Math.abs(amount)}px; wheel steps landed at ${moved}px)`) : '';
+  return `Scrolled ${amount > 0 ? 'down' : 'up'} ${moved}px with the mouse wheel${note} (${where}).`;
 }
 
 export async function navigate(s: PageSession, rawUrl: string): Promise<string> {
@@ -946,10 +1743,14 @@ export async function reload(s: PageSession, ignoreCache = false): Promise<strin
 export async function hover(s: PageSession, agent: string, ref: string): Promise<string> {
   await s.ensureNoDialog();
   const t = targetOf(s, agent, ref);
-  const { fs, dx, dy } = await locate(s, t);
-  const p = await clickPoint(fs, t.backendNodeId);
+  const located = await locate(s, t);
+  const { fs, dx, dy } = located;
+  const visible = s.human && (await shownFor(s));
+  if (visible) await humanScrollIntoView(s, fs, t, fs === s ? undefined : await frameOffset(s, t).catch(() => ({ dx, dy })), located.rect);
+  const p = await clickPoint(fs, t.backendNodeId, s.human);
   const off = fs === s ? { dx, dy } : await frameOffset(s, t).catch(() => ({ dx, dy }));
-  await send(s, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x + off.dx, y: p.y + off.dy, button: 'none' });
+  if (visible) await humanMove(s, (m, q) => send(s, m, q), { x: Math.round(p.x + off.dx), y: Math.round(p.y + off.dy) });
+  else await send(s, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x + off.dx, y: p.y + off.dy, button: 'none' });
   // 메뉴가 그려질 시간: 다음 프레임 두 번
   await fs.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))', { awaitPromise: true, timeoutMs: 3000 }).catch(() => undefined);
   return `Hovered [${ref}]`;
@@ -965,20 +1766,48 @@ export async function drag(s: PageSession, agent: string, fromRef: string, toRef
   if (!toRef && !toText && dx === undefined && dy === undefined) throw new CdpmError('Give a drop target: to (ref), to_text (text at target), or dx/dy (pixels).');
   const from = targetOf(s, agent, fromRef);
   const a = await locate(s, from);
-  const startPoint = async () => { const p = await clickPoint(a.fs, from.backendNodeId); return { x: p.x + a.dx, y: p.y + a.dy }; };
+  const human = s.human && (await shownFor(s));
+  if (human) {
+    // 사람은 놓을 곳과 잡을 것이 함께 보이게 해 두고 끈다: 놓을 곳을 먼저 휠로 가져오고, 잡을 것을 마지막에 가져온다
+    if (toRef) {
+      const to = targetOf(s, agent, toRef);
+      const b = await locate(s, to);
+      await humanScrollIntoView(s, b.fs, to, b.fs === s ? undefined : await frameOffset(s, to).catch(() => b), b.rect);
+    }
+    await humanScrollIntoView(s, a.fs, from, a.fs === s ? undefined : await frameOffset(s, from).catch(() => a), a.rect);
+  }
+  const startPoint = async () => { const p = await clickPoint(a.fs, from.backendNodeId, human); return human ? { x: Math.round(p.x + a.dx), y: Math.round(p.y + a.dy) } : { x: p.x + a.dx, y: p.y + a.dy }; };
   const frame = () => s.evaluate('new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(1))))', { awaitPromise: true, timeoutMs: 3000 }).catch(() => undefined);
   const move = (x: number, y: number, buttons: number) => send(s, 'Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: buttons ? 'left' : 'none', buttons });
   // 시작점으로 마우스를 먼저 옮긴 뒤 위치를 다시 잰다: 마우스가 움직이면 펼쳐져 있던 메뉴가 닫히는 등 화면이 바뀔 수 있어서
   let start = await startPoint();
-  await move(start.x, start.y, 0);
+  if (human) {
+    await humanMove(s, (m, p) => send(s, m, p), start);
+    // 다가가는 사이 화면이 움직였으면(관성 스크롤 등) 다시 재서 조금 더 맞춘다
+    const again = await startPoint();
+    const box = await clickBox(a.fs, from.backendNodeId).catch(() => undefined);
+    const inside = box && start.x - a.dx > box.l && start.x - a.dx < box.r && start.y - a.dy > box.t && start.y - a.dy < box.b;
+    if (!inside) { start = again; await humanMove(s, (m, p) => send(s, m, p), start); }
+  } else await move(start.x, start.y, 0);
   await frame();
-  start = await startPoint();
-  await move(start.x, start.y, 0);
+  if (!human) {
+    start = await startPoint();
+    await move(start.x, start.y, 0);
+  }
   const endPoint = async (): Promise<{ x: number; y: number }> => {
     if (toRef) {
       const to = targetOf(s, agent, toRef);
       const b = await locate(s, to);
-      const p1 = await clickPoint(b.fs, to.backendNodeId);
+      if (human) {
+        // 휴먼 입력: 놓을 곳을 잴 때 화면을 움직이지 않는다 (잡을 것이 밀려난다). 화면 밖이면 사람처럼 끌 수 없다고 알린다
+        const q = (await send<{ quads: number[][] }>(b.fs, 'DOM.getContentQuads', { backendNodeId: to.backendNodeId })).quads.find((x) => area(x) > 1);
+        const vp = (await s.evaluate<{ w: number; h: number }>('({ w: document.documentElement.clientWidth, h: document.documentElement.clientHeight })', { timeoutMs: 3000 })).value!;
+        const p1 = q ? pointInQuad(q) : undefined;
+        const p2 = p1 && { x: Math.round(p1.x + b.dx), y: Math.round(p1.y + b.dy) };
+        if (!p2 || p2.x < 0 || p2.y < 0 || p2.x > vp.w || p2.y > vp.h) throw new CdpmError(`Not dragged: [${toRef}] is not on screen together with [${fromRef}] (human input won't jump the page while holding the mouse). Make both visible (browser_scroll), then retry.`);
+        return p2;
+      }
+      const p1 = await clickPoint(b.fs, to.backendNodeId, human);
       return { x: p1.x + b.dx, y: p1.y + b.dy };
     }
     if (toText) {
@@ -1005,13 +1834,31 @@ export async function drag(s: PageSession, agent: string, fromRef: string, toRef
   await s.send('Input.setInterceptDrags', { enabled: true }, 3000).catch(() => undefined);
   let held = false;
   try {
+    if (human) await sleep(rand(70, 200));
     await send(s, 'Input.dispatchMouseEvent', { type: 'mousePressed', x: start.x, y: start.y, button: 'left', buttons: 1, clickCount: 1 });
     held = true;
-    const steps = 12;
-    for (let i = 1; i <= steps && !dragData; i++) {
-      await move(start.x + ((end.x - start.x) * i) / steps, start.y + ((end.y - start.y) * i) / steps, 1);
+    if (human) {
+      // 누른 채 잠깐 있다가 휘어진 길로 끌고, 놓기 전에 잠깐 멈춘다
+      await sleep(rand(90, 220));
+      await humanMove(s, (m, p) => send(s, m, p), end, { buttons: 1, stop: () => !!dragData });
+      await sleep(rand(60, 160));
+    } else {
+      const steps = 12;
+      for (let i = 1; i <= steps && !dragData; i++) {
+        await move(start.x + ((end.x - start.x) * i) / steps, start.y + ((end.y - start.y) * i) / steps, 1);
+      }
     }
-    if (dragData) {
+    if (dragData && human) {
+      // 휴먼 입력 + HTML 드래그: 남은 길을 끌기 이벤트로 이어서 움직이고(들어가기 → 위에서 계속 움직이기), 잠깐 멈춘 뒤 놓는다
+      let entered = false;
+      await humanMove(s, (m, p) => m === 'Input.dispatchMouseEvent'
+        ? send(s, 'Input.dispatchDragEvent', { type: entered ? 'dragOver' : ((entered = true), 'dragEnter'), x: p.x, y: p.y, data: dragData })
+        : send(s, m, p), end);
+      if (!entered) await send(s, 'Input.dispatchDragEvent', { type: 'dragEnter', x: end.x, y: end.y, data: dragData });
+      await send(s, 'Input.dispatchDragEvent', { type: 'dragOver', x: end.x, y: end.y, data: dragData });
+      await sleep(rand(60, 180));
+      await send(s, 'Input.dispatchDragEvent', { type: 'drop', x: end.x, y: end.y, data: dragData });
+    } else if (dragData) {
       // HTML 드래그: 놓을 곳에 들어가고 → 위에 있다가 → 놓기
       for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
         await send(s, 'Input.dispatchDragEvent', { type, x: end.x, y: end.y, data: dragData });
@@ -1022,7 +1869,8 @@ export async function drag(s: PageSession, agent: string, fromRef: string, toRef
   } finally {
     off();
     // 중간에 멈췄으면(사용자가 슬롯을 멈춤·알림창) 누른 채로 두지 않는다: 제자리에서 버튼만 뗀다
-    if (held) await s.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: start.x, y: start.y, button: 'left', buttons: 0, clickCount: 1 }, 3000).catch(() => undefined);
+    const up = (s.human && mouseAt(s)) || start; // 휴먼 입력: 마우스가 지금 있는 자리에서 뗀다 (다른 자리로 순간이동해 떼지 않게)
+    if (held) await s.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x: up.x, y: up.y, button: 'left', buttons: 0, clickCount: 1 }, 3000).catch(() => undefined);
     await s.send('Input.setInterceptDrags', { enabled: false }, 3000).catch(() => undefined);
   }
   await s.evaluate('0', { timeoutMs: 5000 }).catch(() => undefined);
@@ -1313,7 +2161,7 @@ export async function extractText(s: PageSession, agent: string, ref: string | u
   let text: string;
   if (ref) {
     const t = targetOf(s, agent, ref);
-    const { fs } = await locate(s, t);
+    const { fs } = await locate(s, t, true);
     const obj = await objectOf(fs, t);
     try {
       text = await callOn<string>(fs, obj, 'function () { return (this.innerText || this.textContent || "").trim(); }');

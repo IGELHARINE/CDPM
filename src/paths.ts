@@ -20,8 +20,14 @@ export const paths = {
   incognitoRoot: () => path.join(cdpmHome(), 'incognito'),
   icon: (slot: number) => path.join(cdpmHome(), 'icons', `${slot}.ico`),
   config: () => path.join(cdpmHome(), 'config.json'),
+  /** 휴먼 입력으로 정해 둔 슬롯 번호들 (껐다 켜도 남는다) */
+  humanSlots: () => path.join(cdpmHome(), 'human-slots.json'),
   /** 슬롯 켜기·끄기 잠금 (여러 Claude 세션이 같은 슬롯을 동시에 켜거나 끄지 않게) */
   slotLock: (slot: number) => path.join(cdpmHome(), 'locks', `slot-${slot}.lock`),
+  /** 휴먼 슬롯 조작 차례 (여러 Claude 세션 사이에서도 슬롯마다 하나씩: 사람 하나, 마우스 하나) */
+  humanLock: (slot: number) => path.join(cdpmHome(), 'locks', `human-${slot}.lock`),
+  /** 휴먼 슬롯의 마우스 자리·한/영 상태·누르는 버릇 (다음 조작이 다른 Claude 세션이어도 이어지게) */
+  humanState: (slot: number) => path.join(cdpmHome(), 'human-state', `${slot}.json`),
   /** 탭 조작 잠금 (여러 Claude 세션이 같은 탭을 동시에 조작하지 않게) */
   tabLock: (slot: number, targetId: string) => path.join(cdpmHome(), 'locks', `${slot}-${targetId.replace(/[^A-Za-z0-9]/g, '')}.lock`),
 };

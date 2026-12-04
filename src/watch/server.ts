@@ -19,7 +19,7 @@ import { pauseSlots, resumeSlots } from '../pause.js';
 import { sendMessage } from '../registry/messages.js';
 import { withSlotLock } from '../registry/lock.js';
 import { readRegistry } from '../registry/store.js';
-import { forgetSlot } from '../service.js';
+import { forgetSlot, humanOn } from '../service.js';
 import { pidAlive, sleep } from '../util.js';
 import { colorOf, isValidSlot, portOf } from '../slots.js';
 import { VERSION } from '../version.js';
@@ -251,6 +251,16 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
   // 화면 받는 간격: 그 슬롯을 보고 있는 관제 화면들이 고른 간격 중 가장 짧은 것 (아무도 안 고르면 1초)
   const fastMs = (slot: number) => { const v = [...clients].filter((c) => sees(c, slot)).map((c) => c.every ?? FAST_MS); return v.length ? Math.min(...v) : FAST_MS; };
 
+  // 휴먼 입력 슬롯인지 (2초마다 슬롯 기록에서 다시 읽는다)
+  const humanCache = new Map<number, { on: boolean; at: number }>();
+  const humanSlot = (slot: number) => {
+    const c = humanCache.get(slot);
+    if (c && Date.now() - c.at < 2000) return c.on;
+    const on = humanOn(readRegistry().slots[String(slot)]);
+    humanCache.set(slot, { on, at: Date.now() });
+    return on;
+  };
+
   async function watchTab(slot: number, t: TabState, wsUrl: string) {
     try {
       await waitTabSettled(slot, t.targetId);   // 비발디: 자리 잡기 전에 붙으면 탭이 멈춘다
@@ -309,9 +319,15 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
         continue;
       }
       const big = focused(slot, t);
-      const hidden = (await visibility()) === 'hidden';
+      const vis = await visibility();
+      const hidden = vis === 'hidden';
       if (hidden !== t.hidden) { const was = t.hidden; t.hidden = hidden; lastState = ''; if (was !== undefined) wakeSlot(slot); }
-      if (hidden) {
+      // 휴먼 슬롯은 보이는 게 확실할 때만 찍는다 (보임 상태를 못 읽었을 때 숨은 탭을 찍지 않게)
+      if ((hidden || vis !== 'visible') && humanSlot(slot)) {
+        // 휴먼 입력 슬롯: 숨은 탭은 찍지 않는다 (크게 열어 봐도). 찍으면 멈춰 있어야 할 화면이 그려져 사이트가 알 수 있다.
+        // 칸에는 마지막으로 찍은 화면이 그대로 남고, 그 탭이 앞으로 나오면 다시 찍는다
+        await castOff();
+      } else if (hidden) {
         await castOff();
         // 뒤에 숨은 탭을 찍으면 그때마다 화면을 새로 그려서, 원래 멈춰 있어야 할 requestAnimationFrame이 돈다 (사이트가 셀 수 있다, 실측).
         // 그래서 계속 찍지 않고, 처음 볼 때·주소나 제목이 바뀌었을 때·에이전트가 조작했을 때(그리고 그 뒤 몇 번 더)만 찍는다.

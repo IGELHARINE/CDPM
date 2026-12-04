@@ -51,6 +51,8 @@ const INTERACTIVE = new Set([
   'menuitem', 'menuitemcheckbox', 'menuitemradio', 'tab', 'option', 'slider', 'spinbutton',
   'listbox', 'treeitem', 'heading', 'textarea', 'ListBoxOption', 'PopUpButton', 'TextField',
   'InputTime', 'date', 'DateTime', 'time', 'colorwell', 'ColorWell',
+  // 그림판(캔버스): 그 안의 자리는 요소가 아니라서 browser_click x/y로 누른다 → 기준이 될 ref가 필요하다
+  'Canvas', 'canvas',
 ]);
 const HOIST = new Set(['generic', 'none', 'presentation', 'GenericContainer', 'Section', 'group_unnamed']);
 const DROP = new Set(['InlineTextBox', 'LineBreak']);
@@ -88,7 +90,7 @@ export function formatAxTree(nodes: AXNode[], opts: SnapshotOptions = {}): Snaps
       if (!drag && (node.ignored || HOIST.has(role) || (!name && role === 'group'))) {
         return kids().flatMap((k) => visit(k, depth, parentName));
       }
-      if (role === 'Iframe' || role === 'iframe') {
+      if (isIframeRole(role)) {
         const sub = node.backendDOMNodeId !== undefined ? ctx.frames?.get(node.backendDOMNodeId) : undefined;
         const head = `${pad(depth)}- iframe${name ? ` ${quote(name)}` : ''}`;
         if (sub === 'unsupported') return [`${head} (unreadable)`];
@@ -261,6 +263,9 @@ export function attrValue(attrs: string[], name: string): string | undefined {
   return undefined;
 }
 
+/** iframe 칸. role="presentation"이 붙은 iframe은 IframePresentational로 온다 (reCAPTCHA 등). 이것도 안을 펼쳐 읽는다 */
+const isIframeRole = (role: string) => /^iframe(presentational)?$/i.test(role);
+
 /** 한 대상(탭 또는 다른 사이트 iframe)의 링크 주소와 iframe 요소 → 프레임 ID. */
 async function domInfo(session: PageSession) {
   const doc = await session.send<{ root: DomNode }>('DOM.getDocument', { depth: -1, pierce: true }).catch(() => undefined);
@@ -292,7 +297,7 @@ async function collectFrames(session: PageSession, list: AXNode[], iframeFrame: 
   if (depth > 5) return;
   for (const node of list) {
     const role = str(node.role);
-    if ((role !== 'Iframe' && role !== 'iframe') || node.backendDOMNodeId === undefined) continue;
+    if (!isIframeRole(role) || node.backendDOMNodeId === undefined) continue;
     const frameId = iframeFrame.get(node.backendDOMNodeId);
     if (!frameId) {
       frames.set(node.backendDOMNodeId, 'unsupported');
