@@ -235,7 +235,7 @@ export async function startServe(opts: ServeOptions): Promise<{ host: string; po
       inner._oninitialize = (r: any) => {
         // 상대 쪽 클라이언트(Claude Code 등)에 맞는 안내·거절 문구를 쓰게
         setClientName(r?.params?.clientInfo?.name);
-        inner._instructions = serverInstructions(isClaudeCode());
+        inner._instructions = serverInstructions(r?.params?.clientInfo?.name ?? '');
         return onInit(r);
       };
       wrapServe(mcp, opts.policy, peer, log);

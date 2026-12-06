@@ -7,6 +7,8 @@ import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { z } from 'zod';
 import { VERSION } from '../version.js';
 import { callRemote, findRemotes, parseRemoteSlot, relabel, resolvePc } from './peers.js';
+import { startRemoteUserWait } from '../user-wait.js';
+
 
 type Handler = (args: any, extra: any) => Promise<CallToolResult>;
 type Shape = Record<string, z.ZodType>;
@@ -99,10 +101,14 @@ export function wrapLocal(server: McpServer, defaultAgent: string) {
         return textResult(`Remote PC "${route.pc}" not found. It must be on the user's Tailscale account, online, and running \`cdpm serve\`. ` +
           'browser_status lists the reachable remote PCs.', true);
       }
+      const user = name === 'browser_wait' && typeof route.args.user === 'string' ? route.args.user.trim() : '';
+      const endWait = user ? startRemoteUserWait(`${pc.alias}:${route.args.slot}`, String(route.args.agent ?? defaultAgent), route.args.tab as string | number | undefined, user) : undefined;
       try {
         return relabel(await callRemote(pc, name, { ...route.args, agent: route.args.agent ?? defaultAgent }), pc.alias);
       } catch (e) {
         return textResult(`Remote PC "${pc.alias}" did not answer: ${(e as Error)?.message ?? e}`, true);
+      } finally {
+        endWait?.();
       }
     });
   };

@@ -117,6 +117,14 @@ async function main(argv: string[]) {
     case 'mcp':
       await (await import('./index.js')).startServer();
       return; // 서버는 계속 돈다
+    case 'update':
+      // npm에서 최신 CDPM 설치 (열린 창·serve·옵저버는 스스로 새 버전으로 바뀐다)
+      await (await import('./update-cmd.js')).updateCommand(rest);
+      return;
+    case 'engine':
+      // 창용 연결(relay)이 띄우는 엔진: 예전 MCP 서버 그대로 (사람이 직접 부를 일은 없다)
+      await (await import('./index.js')).startDirectServer();
+      return;
     case 'serve': {
       // 창 없이 뒤에서 띄운다 (--run이면 이 프로세스가 그 뒤에서 도는 서버다)
       if ((await (await import('./remote/serve-cmd.js')).serveCommand(rest)) === 'running') return;
@@ -293,6 +301,11 @@ async function main(argv: string[]) {
       break;
     }
     case 'setup': {
+      if (rest[0] === 'codex') {
+        // Codex CLI: CDPM 등록 + cdpm-browser 역할 + 업데이트로 생긴 새 도구가 바로 보이게
+        for (const line of (await import('./codex-setup.js')).setupCodex({ allowTools: rest.includes('--allow-tools'), askTools: rest.includes('--ask-tools') })) console.log(line);
+        break;
+      }
       // 직접 실행: 지웠던 항목까지 모두 다시 넣는다 (여러 번 해도 됨)
       const allow = rest.includes('--allow-tools');
       for (const line of (await import('./auto-setup.js')).setupAll(allow)) console.log(line);

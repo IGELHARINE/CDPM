@@ -55,3 +55,25 @@ export async function applyDock(slot: number, pid: number | undefined): Promise<
     // 다음에 붙을 때 다시 시도
   }
 }
+
+/**
+ * Dock 아이콘을 가끔(2분마다) 다시 넣는다. Chrome이 Dock 그림을 바꾸거나(다운로드 표시 등) 이전 CDPM이 손을 뗀 사이 켜진
+ * Chrome은 아이콘이 풀린 채 남기 때문이다. Claude·Codex 창이 여러 개여도 그중 한 프로세스만 하도록 기록 파일로 차례를 정한다.
+ */
+export function startDockRefresher(slots: () => { slot: number; pid?: number; headless?: boolean }[], everyMs = 120_000): void {
+  if (!DOCK_SUPPORTED) return;
+  const mark = path.join(path.dirname(paths.icon(1)), 'dock-refresh.json');
+  setInterval(() => {
+    if (isOutdated()) return;
+    try {
+      const last = JSON.parse(fs.readFileSync(mark, 'utf8')) as { at: number };
+      if (Date.now() - last.at < everyMs - 5000) return;
+    } catch { /* 처음 */ }
+    try { fs.mkdirSync(path.dirname(mark), { recursive: true }); fs.writeFileSync(mark, JSON.stringify({ at: Date.now(), pid: process.pid })); } catch { return; }
+    for (const s of slots()) {
+      if (!s.pid || s.headless) continue;
+      applied.delete(`${s.slot}:${s.pid}`);
+      void applyDock(s.slot, s.pid);
+    }
+  }, everyMs).unref();
+}

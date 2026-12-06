@@ -3,6 +3,7 @@
 // 그러면 슬롯을 다시 켤 때까지 다운로드 목록의 '열기'·'폴더 열기'가 아무 반응이 없다 (사무실 PC에서 실제로 생김).
 // 막을 수는 없으니(포트는 이 PC 안 누구나 붙을 수 있음) 붙은 것을 알아채 사용자에게 바로 알리게 한다.
 import { execFile } from 'node:child_process';
+import { osNotify } from '../notify.js';
 import { portOf } from '../slots.js';
 import { readRegistry, updateRegistry } from '../registry/store.js';
 import { nowIso } from '../util.js';
@@ -96,16 +97,7 @@ export function notifyForeignMany(hits: { slot: number; name: string }[]) {
   const names = (n: number) => [...new Set(hits.filter((h) => h.slot === n).map((h) => h.name))].join(', ');
   const title = slots.length > 1 ? `CDPM · Slots ${slots.join(', ')}: other automation tool attached` : `CDPM · Slot ${slots[0]}: other automation tool attached`;
   const body = `${slots.map((n) => `Slot ${n} ← ${names(n)}`).join(' · ')}. Stealth may be off and downloads may not open until restart.`;
-  try {
-    if (process.platform === 'darwin') {
-      const q = (v: string) => '"' + v.replace(/\\/g, '\\\\').replace(/"/g, '\\"') + '"';
-      execFile('osascript', ['-e', `display notification ${q(body)} with title ${q(title)} sound name "Basso"`], () => undefined);
-    } else if (process.platform === 'win32') {
-      const ps = `Add-Type -AssemblyName System.Windows.Forms; $n = New-Object System.Windows.Forms.NotifyIcon; $n.Icon = [System.Drawing.SystemIcons]::Warning; $n.Visible = $true; $n.ShowBalloonTip(20000, ${JSON.stringify(title)}, ${JSON.stringify(body)}, [System.Windows.Forms.ToolTipIcon]::Warning); Start-Sleep 21; $n.Dispose()`;
-      const child = execFile('powershell.exe', ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', ps], { windowsHide: true }, () => undefined);
-      child.unref();
-    }
-  } catch { /* 알림 실패는 넘어간다 (관제 화면·도구 결과에는 남는다) */ }
+  osNotify(title, body, { warn: true });
 }
 
 /** 켜진 슬롯 모두를 한 번 훑고, 새로 본 것은 기록·알림. 새로 본 것이 있으면 true */

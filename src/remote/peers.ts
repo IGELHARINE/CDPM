@@ -217,8 +217,8 @@ export function versionGap(conn: { tools: Map<string, Set<string>>; version: str
   if (conn.version === VERSION) return `cdpm serve on ${pcName} does not offer ${what}, though both run CDPM ${VERSION}. Nothing was run there. Tell the user to restart cdpm serve on ${pcName}.`;
   return `${pcName} runs CDPM ${conn.version} (this PC: ${VERSION}), which does not have ${what}. Nothing was run there. ` +
     (theirsOlder
-      ? `Tell the user to update CDPM on ${pcName} (npm i -g cdpm-mcp) and restart cdpm serve there.`
-      : `Tell the user to update CDPM on this PC (npm i -g cdpm-mcp) and reconnect it (/mcp).`);
+      ? `Tell the user to run \`cdpm update\` on ${pcName} (cdpm serve there switches to the new version by itself).`
+      : `Tell the user to run \`cdpm update\` on this PC.`);
 }
 
 /** 연결이 닿기 전에 실패한 것(요청이 그 PC에 가지 않음): 다시 붙어 한 번 더 해도 두 번 실행되지 않는다 */

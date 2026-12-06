@@ -57,6 +57,8 @@ export interface SlotRecord {
   notice?: { text: string; at: string };
   /** CDPM이 아닌 프로그램이 이 슬롯 디버깅 포트에 붙은 것을 본 기록 (슬롯을 다시 켜면 사라진다). 그 도구가 Chrome을 바꿨을 수 있다 */
   foreign?: { pid: number; name: string; at: string }[];
+  /** 에이전트가 browser_wait(user)로 사용자가 직접 할 일(캡차·로그인 등)을 기다리는 중 */
+  userWait?: { agent: string; tab: string; tabNo: number; targetId: string; what: string; at: string };
   /** 마지막으로 조작한 탭의 페이지 제목 (상태줄용) */
   title?: string;
   /** 마지막으로 조작한 탭의 CDP targetId (상태줄이 그 탭의 지금 제목을 읽을 때 씀) */

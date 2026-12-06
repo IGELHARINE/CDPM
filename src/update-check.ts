@@ -40,9 +40,9 @@ export function isNewer(a: string, b: string): boolean {
   return false;
 }
 
-async function check(now = Date.now()) {
+async function check(now = Date.now(), force = false) {
   const s = readState();
-  if (s.checkedAt && now - s.checkedAt < CHECK_EVERY_MS) return;
+  if (!force && s.checkedAt && now - s.checkedAt < CHECK_EVERY_MS) return;
   try {
     const r = await fetch(LATEST_URL, { headers: { accept: 'application/json' }, signal: AbortSignal.timeout(5000) });
     if (!r.ok) return;
@@ -71,7 +71,7 @@ export function updateNote(now = Date.now()): string | undefined {
   if (s.toldVersion === s.latest && s.toldAt && now - s.toldAt < TELL_EVERY_MS) return undefined;
   toldHere = true;
   writeState({ ...s, toldAt: now, toldVersion: s.latest });
-  return `[Update] CDPM ${s.latest} is available (this is ${VERSION}). Tell the user once, in one short line in their language: they can update with \`npm install -g cdpm-mcp@latest\` (or ask you to "update CDPM") and then reconnect CDPM (/mcp → reconnect); cdpm serve and the observer (including the phone page) switch to the new version by themselves within a minute, and other PCs with remote slots need the same update. Don't update unless they ask. When you do update: after installing, check \`cdpm serve --status\` and the observer show the new version.`;
+  return `[Update] CDPM ${s.latest} is available (this is ${VERSION}). Ask the user once, in one short line in their language, whether to update now. Only if they agree, run \`cdpm update\` in a shell: it installs and checks the new version, and open Claude Code/Codex windows, cdpm serve and the observer switch to it by themselves within a minute (no /mcp reconnect, no slot restart). Other PCs with remote slots need \`cdpm update\` there too.`;
 }
 
 /** 사람이 보는 한 줄 (cdpm status 등). 알림 기록은 건드리지 않는다. */
@@ -82,8 +82,13 @@ export function updateLineForHuman(): string | undefined {
   return `새 버전 ${s.latest}이 나왔어요 (지금 ${VERSION}). 업데이트: npm install -g cdpm-mcp@latest`;
 }
 
-/** CLI에서: 하루 안에 확인한 적이 없으면 잠깐(최대 2초) 확인해 본다. */
-export async function checkNowForCli() {
-  if (!updateCheckEnabled()) return;
-  await Promise.race([check(), new Promise((r) => setTimeout(r, 2000).unref())]);
+/** CLI에서: 하루 안에 확인한 적이 없으면(force면 늘) 잠깐 확인해 본다. */
+export async function checkNowForCli(force = false) {
+  if (!force && !updateCheckEnabled()) return;
+  await Promise.race([check(Date.now(), force), new Promise((r) => setTimeout(r, force ? 6000 : 2000).unref())]);
+}
+
+/** 마지막으로 확인한 npm 최신 버전 */
+export function latestKnown(): string | undefined {
+  return readState().latest;
 }

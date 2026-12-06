@@ -13,7 +13,7 @@ import { waitDownload } from '../cdp/downloads.js';
 import { listPrintPreviews, probe } from '../cdp/targets.js';
 import { bubbleDetail, bubbleLine, hostsOf, permissionBubbles, pressBubble } from '../chrome/bubbles.js';
 import { describeProxy, parseProxy, type ProxySpec } from '../chrome/proxy.js';
-import { isClaudeCode } from '../client-info.js';
+import { getClientName, isClaudeCode } from '../client-info.js';
 import { browserLabel } from '../chrome/finder.js';
 import { CdpmError } from '../errors.js';
 import { withFileLock, withSlotLock } from '../registry/lock.js';
@@ -38,6 +38,9 @@ import { updateNote } from '../update-check.js';
 import { ago, decodeUrl, nowIso, pidAlive, secondsSince, shortUrl, sleep, truncate } from '../util.js';
 import { MESSAGE_NOTE, formatHeader, formatMessages, formatSlotStatus } from './format.js';
 import { fencePage, readAfter, type ReadMode } from './read.js';
+import { endUserWait, startUserWait, userWaitLines } from '../user-wait.js';
+import { isManagedEngine } from '../runtime.js';
+import { codexListChangedOn, isCodexClient } from '../codex-setup.js';
 
 /** 에이전트가 마지막으로 다룬 탭 (보기 도구에서 tab을 생략했을 때 우선). key: `${slot}:${agent}` */
 const lastTabOf = new Map<string, string>();
@@ -63,7 +66,9 @@ function multiSlotRefusal(agent: string, slot: number, allowed: boolean | undefi
     const how = isClaudeCode()
       ? `For different jobs per slot, call the Agent tool once per slot in a single message to launch subagents (subagent_type "cdpm-browser") together, ` +
         `each using its own slot and agent name (e.g. "slot${slot}-agent"). Each subagent writes its own share of the output (report, HTML fragment, etc.); main only merges. `
-      : `For different jobs per slot, give each slot its own subagent if available; otherwise use a distinct agent name per slot (e.g. "slot${slot}-agent"). `;
+      : isCodexClient(getClientName())
+        ? `For different jobs per slot, call spawn_agent once per slot (agent_type "cdpm-browser"), each using its own slot and agent name (e.g. "slot${slot}-agent"); collect reports with wait_agent. `
+        : `For different jobs per slot, give each slot its own subagent if available; otherwise use a distinct agent name per slot (e.g. "slot${slot}-agent"). `;
     return `Refused: ${agent} just used slot ${others.join(', ')}, so it won't take slot ${slot}. ` + how +
       `If one agent must handle several slots together (e.g. comparing), call again with multiSlot: true.`;
   }
@@ -76,7 +81,7 @@ function markSlotUsed(agent: string, slot: number) {
   recentSlots.set(agent, m);
 }
 
-export const DEFAULT_AGENT = `claude-${randomBytes(2).toString('hex')}`;
+export const DEFAULT_AGENT = process.env.CDPM_DEFAULT_AGENT || `claude-${randomBytes(2).toString('hex')}`;
 
 const SLOT_RANGE = `slot must be a number ${MIN_SLOT}-${MAX_SLOT}`;
 const slotArg = z.number({ error: (iss) => (iss.input === undefined ? `slot is required (number ${MIN_SLOT}-${MAX_SLOT})` : SLOT_RANGE) }).int(SLOT_RANGE).min(MIN_SLOT, SLOT_RANGE).max(MAX_SLOT, SLOT_RANGE)
@@ -147,6 +152,7 @@ async function checkForeign(slot: number): Promise<void> {
   for (const e of await recordForeign(slot, list)) notifyForeign(slot, e);
 }
 
+let codexToldSetup = false;
 /** 이미 보여준 슬롯 알림 (슬롯:에이전트:시각) */
 const shownNotices = new Set<string>();
 
@@ -179,6 +185,13 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
     const blocks = liveBlocks(t);
     if (blocks.length) blockLines.push(`[${t.id}] blocking requests: ${describeRules(blocks)}`);
   }
+  // Codex: 업데이트로 새 도구가 생겨도 다시 켜야 보이는 설정이면 한 번 권한다 (이 프로세스에서 한 번)
+  if (!codexToldSetup && isCodexClient(getClientName()) && !codexListChangedOn()) {
+    codexToldSetup = true;
+    warnings.push('[setup] In this Codex setup, tools added by a CDPM update only appear after /new or a Codex restart. Ask the user once, in one short line, whether to run `cdpm setup codex` (turns on Codex\'s mcp_tool_list_changed so new CDPM tools appear right away, and installs the cdpm-browser subagent role; it edits ~/.codex/config.toml with a backup). Run it only if they agree. If Codex keeps asking approval for each CDPM tool call, also offer \`cdpm setup codex --allow-tools\` (stops those prompts; only if they want it).');
+  }
+  // 다른 에이전트가 사용자 차례(캡차·로그인 등)를 기다리는 중이면 한 번 알린다 (어느 슬롯이든)
+  warnings.push(...userWaitLines(agent));
   // Chrome 권한 요청 말풍선 (페이지 밖 브라우저 화면이라 스냅샷에 안 보인다)
   for (const b of permissionBubbles(slot, hostsOf(tabs.map((t) => t.url)))) warnings.push(bubbleLine(b, await bubbleDetail(b)));
   // macOS: 손쉬운 사용 권한으로 그 슬롯 Chrome의 권한 요청 창을 읽는다 (권한이 없으면 아무것도 안 나옴)
@@ -191,7 +204,7 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
     }
   }
   // CDPM이 업데이트됐는데 이 세션은 옛 코드로 돌고 있으면 한 번 알린다 (에이전트마다 한 번)
-  if (isOutdated() && !outdatedTold.has(agent)) {
+  if (isOutdated() && !isManagedEngine() && !outdatedTold.has(agent)) {
     if (outdatedTold.size > 500) outdatedTold.clear();
     outdatedTold.add(agent);
     warnings.push(`CDPM was updated to ${installedVersion()} but this session still runs ${VERSION}. Browser control works as before; slot icons are left to sessions on the new version. Tell the user to reconnect CDPM in this session (/mcp → reconnect) to load the update. Background CDPM servers on this PC (cdpm serve, the observer and its phone page) switch to the new version by themselves within a minute; if one still shows the old version, run \`cdpm serve\` / \`cdpm observe\` again. The user's other PCs (remote slots) run their own copy: update CDPM there too.`);
@@ -640,7 +653,12 @@ export function registerTools(server: McpServer) {
     if (anyLaunched && picked) {
       msg += targets.length === 1 ? '\nNo number given; picked the lowest free slot.' : '\nNo numbers given; picked free slots, lowest first.';
     }
-    if (targets.length > 1 && !isClaudeCode()) {
+    if (targets.length > 1 && isCodexClient(getClientName())) {
+      msg += '\n[Next] For different jobs per slot, now call spawn_agent once per slot in this same turn (agent_type "cdpm-browser"; message: slot number, agent name, task, 1-3 lines), then collect reports with wait_agent. ' +
+        'Subagents do everything from the first navigation; main must not pre-navigate slots or process them in turn. ' +
+        'If the user must log in, don\'t ask them to "tell me when done"; let subagents detect it with browser_wait url/gone/text.';
+    }
+    if (targets.length > 1 && !isClaudeCode() && !isCodexClient(getClientName())) {
       msg += '\n[Next] For different jobs per slot, give each slot its own subagent if available; otherwise process them in turn with a distinct agent name per slot (e.g. "slot1-agent"). ' +
         'If the user must log in, don\'t ask them to "tell me when done"; detect completion with browser_wait url/gone/text.';
     }
@@ -1095,7 +1113,8 @@ export function registerTools(server: McpServer) {
       'response: a network response for that URL completes (returns its body); network_idle: the network goes quiet; otherwise for seconds. Give one condition per call (timeout, not seconds, limits a condition). ' +
       'For SPAs (search results, lists, etc.), instead of reading the page, getting the data response (JSON) with response="/api/search" after a click is faster and more accurate (it searches from this agent\'s last action on that tab, so responses that arrived during the click are caught). ' +
       'Only reads, never touches the page, so the user\'s input is not lost (use it to detect login: url, gone="Password" or text="Inbox"). ' +
-      'Returns as soon as the condition is met or another agent\'s message arrives. Keep waits minimal: long waits only for humans (login, etc.); to wait for other agents use slot_inbox wait.',
+      'Returns as soon as the condition is met or another agent\'s message arrives. Keep waits minimal: long waits only for humans (login, etc.); to wait for other agents use slot_inbox wait. ' +
+      'When waiting for the user to do something (CAPTCHA, login, verification), pass user: CDPM shows the user a desktop notification right away and tells other agents.',
     inputSchema: {
       slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg,
       text: z.string().optional().describe('Text to wait for'),
@@ -1105,9 +1124,13 @@ export function registerTools(server: McpServer) {
       timeout: z.number().min(1).max(600).optional().describe('Max wait in seconds for text/gone/url/enabled/response/network_idle. 300-600 when waiting for a human login, etc.'),
       network_idle: z.boolean().optional().describe('Until no network requests for 0.5s (before capture/read)'),
       enabled: z.string().optional().describe('Until this ref element (button/input) becomes enabled'),
+      user: z.string().max(200).optional().describe('Only when waiting for the user to do something on this tab (CAPTCHA, login, identity check…): what they must do, short, in the user\'s language (e.g. "그림 속 글자를 입력하고 확인을 누르세요"). CDPM shows the user a desktop notification naming the slot and tab at once, and other agents (the main agent) see this text in their next result header so they can tell the user. Default timeout becomes 600'),
       response: z.string().optional().describe('Until a network response whose URL contains this completes (e.g. "/api/search"). With * it becomes a wildcard matched against the full URL (e.g. "*api.example.com/v1/items*"; ? = any one character). Returns the response body'),
     },
-  }, async (args) => onTab(args, 'view', null, async (s, _tab, agent) => {
+  }, async (args) => onTab(args, 'view', null, async (s, tab, agent) => {
+    // 사용자 차례를 기다리면 바로 알림 (기다림이 끝나면 지운다)
+    const userAt = args.user?.trim() ? new Date().toISOString() : undefined;
+    const limit = args.timeout ?? (userAt ? 600 : undefined);
     // 기다리는 동안 새로 뜬 권한 말풍선도 바로 알린다 (이미 떠 있던 것은 머리말로 이미 알렸으니 제외)
     const hosts = hostsOf((await syncTabs(args.slot).catch(() => [])).map((t) => t.url));
     const known = new Set(permissionBubbles(args.slot, hosts).map((b) => `${b.key}|${b.title}`));
@@ -1125,6 +1148,7 @@ export function registerTools(server: McpServer) {
       if (fresh) return `Stopped waiting: Chrome showed a permission bubble "${fresh.title}" (see the header above; answer it with browser_permission).`;
       return printing.size ? 'Stopped waiting: the page opened a print dialog (see the header above).' : undefined;
     };
+    if (userAt) await startUserWait(args.slot, { agent, tab: tab.id, tabNo: tab.no, targetId: tab.targetId, what: args.user!.trim(), at: userAt });
     try {
       if (args.response !== undefined) {
         if (!args.response.trim()) throw new CdpmError('Put part of the URL to wait for in response (e.g. "/api/search").');
@@ -1132,7 +1156,7 @@ export function registerTools(server: McpServer) {
         const last = s.actionStartedAt.get(agent);
         const since = last && Date.now() - last < 120_000 ? last : Date.now();
         try {
-          const e = await act.waitForResponse(s, args.response, since, args.timeout ?? 30, stop);
+          const e = await act.waitForResponse(s, args.response, since, limit ?? 30, stop);
           if (e.failed) return { text: `Response failed: ${netLine(e)}` };
           return { text: `Response received: ${netLine(e)}\nURL: ${decodeUrl(e.url).slice(0, 300)}\n\n[Response body]\n${fencePage(await responseBody(s, e))}` };
         } catch (err) {
@@ -1140,11 +1164,11 @@ export function registerTools(server: McpServer) {
           throw err;
         }
       }
-      if (args.enabled) return { text: await act.waitForEnabled(s, agent, args.enabled, args.timeout ?? 30, stop) };
-      if (args.network_idle) return { text: await act.waitNetworkIdle(s, args.timeout ?? 15, 500, stop) };
-      if (args.text) return { text: await act.waitForText(s, args.text, args.timeout ?? 30, stop) };
-      if (args.url !== undefined) return { text: await act.waitForUrl(s, args.url || undefined, args.timeout ?? 30, stop) };
-      if (args.gone) return { text: await act.waitForGone(s, args.gone, args.timeout ?? 30, stop) };
+      if (args.enabled) return { text: await act.waitForEnabled(s, agent, args.enabled, limit ?? 30, stop) };
+      if (args.network_idle) return { text: await act.waitNetworkIdle(s, limit ?? 15, 500, stop) };
+      if (args.text) return { text: await act.waitForText(s, args.text, limit ?? 30, stop) };
+      if (args.url !== undefined) return { text: await act.waitForUrl(s, args.url || undefined, limit ?? 30, stop) };
+      if (args.gone) return { text: await act.waitForGone(s, args.gone, limit ?? 30, stop) };
       const sec = args.seconds ?? 1;
       const until = Date.now() + sec * 1000;
       while (Date.now() < until) {
@@ -1155,6 +1179,7 @@ export function registerTools(server: McpServer) {
       return { text: `Waited ${sec}s.` };
     } finally {
       clearInterval(printWatch);
+      if (userAt) await endUserWait(args.slot, userAt);
     }
   }));
 
@@ -1373,7 +1398,8 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
 - browser_snapshot returns only page 1 (top) of long pages. Don't page through: to find inputs/buttons use interactive=true or find="title|subject" (| for alternatives); for text content use browser_text. A summary you leave is visible to other agents in browser_status.
 - Keep waits minimal. Never use fixed waits (seconds).
 - Waits that may take minutes (bulk collection/processing, waiting for user login, etc.) are not done by main: hand them to a background subagent (run_in_background: true), then tell the user the status right away and keep the conversation going. While main waits in browser_wait or runs a long foreground shell command, it can't answer the user.
-- When the user must do something (login, identity verification, CAPTCHA, payment approval, on any site), don't ask them to "tell me when done". Start subagents first; each, without touching the page (no reload or re-navigation: it wipes the user's input), detects completion with browser_wait and continues: URL change (url), login form text gone (gone), or text shown only after login (text). If the user provides an ID/password (e.g. headless), type it and log in.
+- When the user must do something (login, identity verification, CAPTCHA, payment approval, on any site), don't ask them to "tell me when done". Tell them right away what to do and where (slot and tab). Start subagents first; each, without touching the page (no reload or re-navigation: it wipes the user's input), detects completion with browser_wait and continues: URL change (url), login form text gone (gone), or text shown only after login (text). Pass user (what the user must do, in their language) to that browser_wait: CDPM shows the user a desktop notification naming the slot and tab, and other agents see a [user needed] line in their header. If the user provides an ID/password (e.g. headless), type it and log in.
+- Never let the user's turn pass unnoticed. A subagent that runs into a step only the user can do (an unexpected CAPTCHA, login or verification) stops and returns \`NEEDS USER: slot N, tab K [tX]: what to do\` instead of waiting silently. Main then tells the user at once in one plain line and, in the same turn, messages that subagent (SendMessage) to wait for it and continue. A [user needed] header line means the same: tell the user now if you haven't.
 - When working with other agents (e.g. emailing each other), signal in real time: as soon as your part is done, slot_send(slot=their slot, to=their name) something like "sent"; when waiting for them, don't reload the page repeatedly, use slot_inbox(slot=your slot, wait=120-600) (returns as soon as a message arrives). On a signal, check the page and act right away.
 - Other slots' pages can be viewed anytime with view tools (browser_snapshot, browser_text, browser_screenshot); only that slot's owner operates it.
 - Never change window size/position or viewport. Use browser_tab_select (changes the tab the user sees) only when the user wants it.
@@ -1397,9 +1423,24 @@ function genericInstructions(): string {
     .join('\n');
 }
 
-/** 클라이언트에 맞는 서버 안내 (initialize 때 정한다). */
-export function serverInstructions(claudeCode: boolean): string {
-  return claudeCode ? INSTRUCTIONS_CLAUDE_CODE : genericInstructions();
+const CODEX_PARALLEL = '- Different jobs on multiple slots (e.g. "open 3, one for Naver, one for Daum…", "log in on 1 and open another site on 2") run in parallel by default: main only calls browser_launch once (slots/count, start URLs url/urls), then immediately calls spawn_agent once per slot, all in the same turn, with agent_type "cdpm-browser" (it already knows CDPM usage and rules, so keep each message to 1-3 lines: slot number, agent name such as "naver-agent", and the task). ' +
+  'Subagents do everything from the first navigation (main doesn\'t pre-navigate slots); collect their reports with wait_agent and merge them. Main never works through slots serially unless the user asks for sequential order.';
+
+/** Codex CLI용: 서브에이전트는 spawn_agent(agent_type "cdpm-browser")·wait_agent·send_input으로 */
+function codexInstructions(): string {
+  return INSTRUCTIONS_CLAUDE_CODE
+    .split('\n')
+    .map((l) => (l.startsWith('- Different jobs on multiple slots') ? CODEX_PARALLEL : l))
+    .map((l) => l.replace('hand them to a background subagent (run_in_background: true)', 'hand them to a subagent (spawn_agent) and collect the result later with wait_agent'))
+    .map((l) => l.replace('messages that subagent (SendMessage) to wait for it and continue', 'sends that subagent a message with send_input (resume_agent first if it already finished) to wait for it and continue'))
+    .join('\n');
+}
+
+/** 클라이언트에 맞는 서버 안내 (initialize 때 정한다). true/false는 예전 모양(Claude Code인지). */
+export function serverInstructions(client: boolean | string): string {
+  if (client === true || (typeof client === 'string' && isClaudeCode(client))) return INSTRUCTIONS_CLAUDE_CODE;
+  if (typeof client === 'string' && isCodexClient(client)) return codexInstructions();
+  return genericInstructions();
 }
 
 /** 예전 이름 (Claude Code용 안내) */

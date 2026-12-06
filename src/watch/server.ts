@@ -21,7 +21,7 @@ import { withSlotLock } from '../registry/lock.js';
 import { readRegistry } from '../registry/store.js';
 import { forgetSlot, humanOn } from '../service.js';
 import { sweepForeign } from '../chrome/foreign.js';
-import { pidAlive, sleep } from '../util.js';
+import { pidAlive, secondsSince, sleep } from '../util.js';
 import { colorOf, isValidSlot, portOf } from '../slots.js';
 import { installedVersion, VERSION } from '../version.js';
 import { spawn } from 'node:child_process';
@@ -101,6 +101,8 @@ interface TabInfo {
   dialog?: { type: string; message: string; defaultPrompt?: string };
   print?: boolean;
   unresponsive?: boolean;
+  /** 에이전트가 이 탭에서 사용자가 할 일(캡차·로그인 등)을 기다리는 중 (기다리기 시작한 시각) */
+  userWait?: string;
 }
 
 interface SlotInfo {
@@ -435,7 +437,7 @@ export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?:
           if (!t.running) { t.running = true; void watchTab(no, t, p.webSocketDebuggerUrl ?? `ws://127.0.0.1:${portOf(no)}/devtools/page/${p.id}`).catch(() => undefined).finally(() => { t.running = false; }); }
         } else if (t.watching) { t.watching = false; t.wake?.(); }
         if (!firstSeen.has(key)) firstSeen.set(key, ++seenCounter);
-        info.tabs.push({ targetId: p.id, id: tr?.id ?? '', seq: tr?.seq ?? 1e9 + firstSeen.get(key)!, title: p.title, url: p.url, hidden: t.hidden, openedBy: tr?.openedBy, last: tr?.last && { agent: tr.last.agent, action: tr.last.action, at: tr.last.at }, summary: tr?.summary?.text, ...(printIds.has(p.id) ? { print: true } : {}), ...(t.dialog ? { dialog: t.dialog } : {}), ...(t.unresponsive ? { unresponsive: true } : {}) });
+        info.tabs.push({ targetId: p.id, id: tr?.id ?? '', seq: tr?.seq ?? 1e9 + firstSeen.get(key)!, title: p.title, url: p.url, hidden: t.hidden, openedBy: tr?.openedBy, last: tr?.last && { agent: tr.last.agent, action: tr.last.action, at: tr.last.at }, summary: tr?.summary?.text, ...(printIds.has(p.id) ? { print: true } : {}), ...(t.dialog ? { dialog: t.dialog } : {}), ...(t.unresponsive ? { unresponsive: true } : {}), ...(rec?.userWait?.targetId === p.id && secondsSince(rec.userWait.at) < 900 ? { userWait: rec.userWait.at } : {}) });
         // 활동 기록: 조작 시각이 바뀐 탭
         if (tr?.last && seenAction.get(key) !== tr.last.at) {
           // 에이전트가 이 탭을 조작했다 → 숨은 탭이어도 바뀐 화면을 찍는다 (주소·제목이 그대로인 조작: 입력·클릭·스크롤 등)
