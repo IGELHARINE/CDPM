@@ -24,7 +24,7 @@ function wheelSpot(s: PageSession, l: number, t: number, r: number, b: number, p
   const mx = Math.min(40, (r - l) * 0.1), my = Math.min(40, (b - t) * 0.1);
   return m && m.x > l + mx && m.x < r - mx && m.y > t + my && m.y < b - my ? { ...m } : pick();
 }
-import { humanClear, humanTypeText, unsupportedForHuman } from './human-keys.js';
+import { compose, humanClear, humanTypeText, jamoKeys, slotHumanIme, unsupportedForHuman } from './human-keys.js';
 
 /** 브라우저 안에서 열리는 주소 종류. 그 밖(mailto:, tel:, 앱 전용 주소 등)은 OS의 다른 프로그램을 띄우므로 막는다. */
 const SAFE_SCHEMES = ['http:', 'https:', 'about:', 'data:', 'blob:', 'file:', 'javascript:'];
@@ -156,9 +156,7 @@ async function send<T = any>(s: PageSession, method: string, params: Record<stri
   // 멈춘 슬롯에는 보내지 않는다. 단 휴먼 입력의 키 떼기·버튼 떼기는 보낸다 (도중에 멈춰도 눌린 채로 남지 않게)
   const release = s.human && (params.type === 'keyUp' || params.type === 'mouseReleased');
   if (CHANGES_PAGE.test(method) && !release) stopIfPaused(s);
-  // 휴먼 입력: 열어 둔 한글 조합이 있는데 다른 키를 누르면 입력기처럼 먼저 확정한다 (Shift는 조합을 끝내지 않는다).
-  // 다른 곳을 누르면 크롬이 알아서 끝내므로 두고, 같은 칸 안을 누를 때만 확정한다 (같은 칸을 누르면 크롬은 조합을 그대로 둔다: 실험)
-  if (s.human && s.composing && method === 'Input.dispatchKeyEvent' && (params.type === 'rawKeyDown' || params.type === 'keyDown') && params.windowsVirtualKeyCode !== 229 && params.key !== 'Shift') await finishComposition(s);
+  // 다른 곳을 누르면 크롬이 알아서 조합을 끝내므로 두고, 같은 칸 안을 누를 때만 확정한다 (같은 칸을 누르면 크롬은 조합을 그대로 둔다: 실험)
   if (s.human && s.composing && method === 'Input.dispatchMouseEvent' && params.type === 'mousePressed') {
     const inside = (await s.evaluate<boolean>(`(() => { const e = document.activeElement; if (!e || e === document.body) return false; const b = e.getBoundingClientRect(); return ${Number(params.x)} >= b.left && ${Number(params.x)} <= b.right && ${Number(params.y)} >= b.top && ${Number(params.y)} <= b.bottom; })()`, { timeoutMs: 2000 }).catch(() => undefined))?.value;
     if (inside) await finishComposition(s); else s.composing = '';
@@ -167,6 +165,23 @@ async function send<T = any>(s: PageSession, method: string, params: Record<stri
   if (s.human && (params.type === 'mousePressed' || params.type === 'keyDown' || params.type === 'rawKeyDown' || params.type === 'mouseWheel') && (method === 'Input.dispatchMouseEvent' || method === 'Input.dispatchKeyEvent')) {
     // 더블클릭의 두 번째 누름은 기다리지 않는다 (맥은 확인에 0.2초 넘게 걸려 사람 더블클릭 박자가 깨진다)
     await ensureStillFront(s, params.type === 'mousePressed' && !(Number(params.clickCount) > 1));
+  }
+  // 휴먼 입력: 열어 둔 한글 조합이 있는데 다른 키를 누르면 입력기가 먼저 받는다 (Shift는 조합을 끝내지 않는다):
+  // 키 눌림(입력기 처리 중, 229) → 조합 확정 → 그 키. Backspace는 조합 중인 글자의 마지막 자모만 지운다 (한 → 하)
+  if (s.human && s.composing && method === 'Input.dispatchKeyEvent' && (params.type === 'rawKeyDown' || params.type === 'keyDown') && params.windowsVirtualKeyCode !== 229 && params.key !== 'Shift') {
+    const c = s.composing;
+    s.composing = '';
+    if (await compositionOpen(s)) {
+      const ts = { timestamp: Date.now() / 1000 };
+      await s.sendUnlessDialog('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: IS_MAC ? params.key : 'Process', code: params.code, windowsVirtualKeyCode: 229, modifiers: params.modifiers ?? 0, ...ts });
+      if (params.key === 'Backspace' && !(Number(params.modifiers ?? 0) & ~8)) {
+        const left = compose(jamoKeys(c).slice(0, -1));
+        await s.sendUnlessDialog('Input.imeSetComposition', { text: left, selectionStart: left.length, selectionEnd: left.length });
+        s.composing = left;
+        return {} as T;
+      }
+      await s.sendUnlessDialog('Input.insertText', { text: c });
+    }
   }
   // 입력 이벤트에는 실제로 일어난 시각을 붙인다 (맨 앞 확인을 마친 뒤, 실제로 보내는 시각). 안 붙이면 페이지가 늦게 받은 시각으로 적어,
   // 휠보다 스크롤이 먼저 일어난 것처럼 보이는 등 사람 입력과 순서가 어긋난다 (창 있는 Chrome 실측)
@@ -1126,8 +1141,12 @@ async function pressCombo(s: PageSession, combo: KeyCombo) {
   }
 }
 async function pressComboOnce(s: PageSession, combo: KeyCombo, sendKey: (m: string, p: Record<string, unknown>) => Promise<unknown> = (m, p) => send(s, m, p)) {
+  // 수식 비트는 실제로 눌려 있는 키만 (Ctrl을 누를 때는 아직 Shift가 안 눌렸다). 떼면 남은 것만
+  const BIT: Record<string, number> = { Alt: 1, Control: 2, Meta: 4, Shift: 8 };
+  let held = 0;
   for (const m of combo.modifierKeys) {
-    await sendKey('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: m.key, code: m.code, windowsVirtualKeyCode: m.keyCode, modifiers: combo.modifiers });
+    held |= BIT[m.key] ?? 0;
+    await sendKey('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: m.key, code: m.code, windowsVirtualKeyCode: m.keyCode, modifiers: held });
     if (s.human) await humanSleep(30, 90);
   }
   const { main } = combo;
@@ -1140,10 +1159,11 @@ async function pressComboOnce(s: PageSession, combo: KeyCombo, sendKey: (m: stri
     modifiers: combo.modifiers, ...(text ? { text, unmodifiedText: text } : {}), ...(commands.length ? { commands } : {}),
   });
   if (s.human) await humanSleep(45, 120); // 키를 누르고 있는 시간
-  await sendKey('Input.dispatchKeyEvent', { type: 'keyUp', key: main.key, code: main.code, windowsVirtualKeyCode: main.keyCode, modifiers: combo.modifiers });
+  await sendKey('Input.dispatchKeyEvent', { type: 'keyUp', key: shiftOnly && text ? text : main.key, code: main.code, windowsVirtualKeyCode: main.keyCode, modifiers: combo.modifiers });
   for (const m of [...combo.modifierKeys].reverse()) {
     if (s.human) await humanSleep(20, 70);
-    await sendKey('Input.dispatchKeyEvent', { type: 'keyUp', key: m.key, code: m.code, windowsVirtualKeyCode: m.keyCode, modifiers: 0 });
+    held &= ~(BIT[m.key] ?? 0);
+    await sendKey('Input.dispatchKeyEvent', { type: 'keyUp', key: m.key, code: m.code, windowsVirtualKeyCode: m.keyCode, modifiers: held });
   }
 }
 
@@ -1162,6 +1182,12 @@ export async function pressKey(s: PageSession, key: string): Promise<string> {
   const combo = parseCombo(key);
   if (!combo) throw new CdpmError(`Unknown key: "${key}". E.g. Enter, Tab, Escape, ArrowDown, Control+A. Supported: ${KNOWN_KEYS.join(', ')}, or a single character`);
   const human = (s.human ? '' : await humanFocusNote(s));
+  // 휴먼 입력: 한글 입력 상태에서 영문 글자 키를 누르면 실제로는 한글 자모가 쳐진다 → 사람처럼 한/영을 먼저 바꾸고 친다
+  const letter = combo.main.text && /^[a-zA-Z]$/.test(combo.main.text) && !(combo.modifiers & ~8) ? (combo.modifiers & 8 ? combo.main.text.toUpperCase() : combo.main.text) : '';
+  if (s.human && letter && (slotHumanIme.get(s.slot) ?? s.imeMode) === 'ko') {
+    const note = await settleAfter(s, () => typeChars(s, letter));
+    return `Pressed ${key} (human input: switched the keyboard to English first)${note}`;
+  }
   const note = await settleAfter(s, () => pressCombo(s, combo));
   return `Pressed ${key}${note}${human}`;
 }
@@ -1243,7 +1269,7 @@ async function setDateLikeHuman(s: PageSession, fs: PageSession, obj: string, in
       if (seg !== order.at(-1)) { await pressCombo(s, parseCombo('ArrowRight')!); await humanSleep(100, 250); }
       continue;
     }
-    if (s.human) await humanTypeText(s, sendS, typed(seg), { typos: false }); else await typeChars(s, typed(seg));
+    if (s.human) await humanTypeText(s, sendS, typed(seg)); else await typeChars(s, typed(seg));
     await humanSleep(60, 200);
     // 연도 칸은 6자리까지 받아서 4자리를 쳐도 다음 칸으로 넘어가지 않는다 → 사람처럼 오른쪽 화살표로 넘긴다
     if (seg === 'year' && seg !== order.at(-1)) { await pressCombo(s, parseCombo('ArrowRight')!); await humanSleep(90, 220); }
@@ -1262,7 +1288,7 @@ async function setDateLikeHuman(s: PageSession, fs: PageSession, obj: string, in
     await mouseClick(s, at.x, at.y, 1, (await shownFor(s)));
     await humanSleep(150, 400);
     for (const seg of order) {
-      if (s.human) await humanTypeText(s, sendS, want[seg], { typos: false }); else await typeChars(s, want[seg]);
+      if (s.human) await humanTypeText(s, sendS, want[seg]); else await typeChars(s, want[seg]);
       await humanSleep(60, 200);
       if (seg === 'year') { await pressCombo(s, parseCombo('ArrowRight')!); await humanSleep(90, 220); }
     }
@@ -1560,10 +1586,15 @@ const SCROLL_FN = (dy: number | null) => `(() => {
   };
   let el = document.elementFromPoint(innerWidth / 2, innerHeight / 2);
   const frame = !!el && (el.tagName === 'IFRAME' || el.tagName === 'FRAME');
+  const hit = el;
   while (el && !isScrollable(el)) el = el.parentElement;
   const t = el || document.scrollingElement || document.documentElement;
   ${dy === null ? '' : `t.scrollBy({ top: ${dy}, behavior: 'instant' });`}
-  return { top: Math.round(t.scrollTop), max: Math.max(0, Math.round(t.scrollHeight - t.clientHeight)), inner: !!el, frame, area: innerWidth * innerHeight };
+  // 휠을 굴릴 곳: 가운데 밑의 iframe 또는 안쪽 스크롤 칸이 화면에 보이는 부분 (그 밖에서 굴리면 다른 것이 움직인다)
+  const box = frame ? hit : el;
+  let rect = null;
+  if (box) { const b = box.getBoundingClientRect(); rect = { l: Math.max(0, b.left), t: Math.max(0, b.top), r: Math.min(innerWidth, b.right), b: Math.min(innerHeight, b.bottom) }; }
+  return { top: Math.round(t.scrollTop), max: Math.max(0, Math.round(t.scrollHeight - t.clientHeight)), inner: !!el, frame, area: innerWidth * innerHeight, rect };
 })()`;
 
 export async function scroll(s: PageSession, agent: string, ref: string | undefined, dy: number | undefined): Promise<string> {
@@ -1619,7 +1650,7 @@ export async function scroll(s: PageSession, agent: string, ref: string | undefi
  * 사람이 아닌 모드에서 휠로 전혀 안 움직이면 null (부른 쪽이 마지막 수단으로 스크립트 스크롤)
  */
 async function humanScroll(s: PageSession, amount: number, human = true): Promise<string | null> {
-  type ScrollInfo = { top: number; max: number; inner: boolean; frame: boolean; area: number };
+  type ScrollInfo = { top: number; max: number; inner: boolean; frame: boolean; area: number; rect?: { l: number; t: number; r: number; b: number } | null };
   const info = async () => (await s.evaluate<ScrollInfo>(SCROLL_FN(null), { timeoutMs: 10_000 })).value!;
   const before = await info();
   // 본문이 iframe 안에 있는 페이지면 가장 큰 iframe의 위치도 같이 본다 (휠은 마우스 아래 iframe을 움직인다)
@@ -1638,7 +1669,14 @@ async function humanScroll(s: PageSession, amount: number, human = true): Promis
     return fa ? { a: fa, b: frame.at, inFrame: true } : { a: main, b: before, inFrame: false };
   };
   const vp = (await s.evaluate<{ w: number; h: number }>('({ w: innerWidth, h: innerHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value ?? { w: 1280, h: 800 };
-  const center = () => ({ x: Math.round(vp.w / 2 + Math.max(-vp.w / 6, Math.min(vp.w / 6, gauss() * vp.w / 14))), y: Math.round(vp.h / 2 + Math.max(-vp.h / 6, Math.min(vp.h / 6, gauss() * vp.h / 14))) });
+  // 화면 가운데 근처 아무 데나. iframe·안쪽 칸을 굴릴 때는 그 칸이 보이는 부분 안에서만 (가운데에서 찾은 칸 밖이면 휠이 다른 곳으로 간다)
+  const box = (before.frame || before.inner) && before.rect && before.rect.r - before.rect.l > 20 && before.rect.b - before.rect.t > 20 ? before.rect : undefined;
+  const near = (mid: number, half: number, lo: number, hi: number) => {
+    let a = Math.max(lo + 8, mid - half / 3), b = Math.min(hi - 8, mid + half / 3);
+    if (a > b) { a = lo + 8; b = hi - 8; mid = (a + b) / 2; }
+    return Math.round(Math.max(a, Math.min(b, mid + gauss() * half / 7)));
+  };
+  const center = () => ({ x: near(vp.w / 2, vp.w / 2, box?.l ?? 0, box?.r ?? vp.w), y: near(vp.h / 2, vp.h / 2, box?.t ?? 0, box?.b ?? vp.h) });
   const visible = (await shownFor(s));
   // 안쪽 칸·iframe을 굴릴 때는 남은 스크롤 양까지만 (넘치면 남는 양이 바깥으로 새어 '휠 없는 스크롤'이 된다). 바깥 문서면 지나갈 iframe·안쪽 칸을 피한다
   const target = frame ? frame.at : before.inner ? before : undefined;

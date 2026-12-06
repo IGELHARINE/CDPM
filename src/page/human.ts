@@ -37,6 +37,8 @@ export function clock() {
     now: () => Date.now() - start,
     /** 일정이 밀렸으면 그만큼 뒤로 미룬다 (밀린 이벤트를 한꺼번에 몰아 보내지 않게) */
     slip: (ms: number) => { start += ms; },
+    /** 시각 t에 보낼 이벤트를 보낸 뒤 부른다: 보내기가 밀렸으면 남은 일정을 그만큼 미뤄 뒤 이벤트 간격을 지킨다 (몰아 보내지 않게) */
+    catchUp: (t: number, slack = 4) => { const lag = Date.now() - start - t; if (lag > slack) start += lag; },
   };
 }
 
@@ -63,9 +65,13 @@ export function mouseFromTabStrip(s: PageSession, width: number) {
 }
 
 /** 이 슬롯에서 마우스가 처음 움직일 때: 방금 주소창·탭 줄을 쓴 것처럼 페이지 위쪽 가장자리에서 들어온다 (화면 가운데서 갑자기 나타나지 않게) */
-async function startPoint(s: PageSession, to: Point): Promise<Point> {
-  const v = (await s.evaluate<{ w: number; h: number }>('({ w: innerWidth, h: innerHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value ?? { w: 1280, h: 800 };
-  return { x: Math.round(clamp(to.x + rand(-250, 250), 5, v.w - 5)), y: 0 };
+async function pageView(s: PageSession): Promise<{ w: number; h: number } | undefined> {
+  const v = (await s.evaluate<{ w: number; h: number }>('({ w: innerWidth, h: innerHeight })', { timeoutMs: 3000 }).catch(() => undefined))?.value;
+  return v && typeof v.w === 'number' && typeof v.h === 'number' && v.w > 0 && v.h > 0 ? v : undefined;
+}
+function startPoint(v: { w: number; h: number } | undefined, to: Point): Point {
+  const w = v?.w ?? 1280;
+  return { x: Math.round(clamp(to.x + rand(-250, 250), 5, w - 5)), y: 0 };
 }
 
 /** 베타 분포 모양 속도(앞쪽이 가장 빠름)의 누적: 0→1. 가장 빠른 곳은 (a-1)/(a+b-2) */
@@ -114,11 +120,15 @@ function bendShape(d: number): (u: number) => number {
  */
 export async function humanMove(s: PageSession, send: Send, to: Point, opts: { buttons?: number; stop?: () => boolean } = {}) {
   const buttons = opts.buttons ?? 0;
-  let cur = mouseOf(s) ?? await startPoint(s, to);
+  to = { x: Math.round(to.x), y: Math.round(to.y) }; // 마우스 좌표는 정수 (소수점 좌표는 사람 손에서 안 나온다)
+  const view = await pageView(s);
+  let cur = mouseOf(s) ?? startPoint(view, to);
   const emit = async (p: Point) => {
-    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: buttons ? 'left' : 'none', buttons });
     cur = p;
     setMouse(s, p);
+    // 휘거나 지나치는 길이 화면 밖(탭 줄·창 가장자리)을 지나면 그동안 페이지는 이동을 받지 않는다 (버튼을 누른 끌기는 계속 받는다)
+    if (!buttons && view && (p.x < 0 || p.y < 0 || p.x >= view.w || p.y >= view.h)) return;
+    await send('Input.dispatchMouseEvent', { type: 'mouseMoved', x: p.x, y: p.y, button: buttons ? 'left' : 'none', buttons });
   };
   const total = Math.hypot(to.x - cur.x, to.y - cur.y);
   if (total < 1) return;
@@ -126,7 +136,8 @@ export async function humanMove(s: PageSession, send: Send, to: Point, opts: { b
   // 빠른 밀기로 갈 곳: 목표 몇 px 앞(조금 못 미치거나 살짝 지나침)
   const residual = total > 40 && (MAC || Math.random() < 0.3) ? rand(3, 14) : 0;
   const ang = Math.atan2(to.y - cur.y, to.x - cur.x) + gauss() * 0.25;
-  const aim = residual ? { x: Math.round(to.x - Math.cos(ang) * residual * (Math.random() < 0.25 ? -1 : 1)), y: Math.round(to.y - Math.sin(ang) * residual * (Math.random() < 0.25 ? -1 : 1)) } : to;
+  const over = Math.random() < 0.25 ? -1 : 1; // 대개 조금 못 미치고, 가끔 같은 방향으로 살짝 지나친다 (두 축을 따로 뒤집으면 옆으로 빗나간다)
+  const aim = residual ? { x: Math.round(to.x - Math.cos(ang) * residual * over), y: Math.round(to.y - Math.sin(ang) * residual * over) } : to;
   // 맥 트랙패드는 손가락을 떼었다 다시 미는 짧은 밀기 여러 번, 윈도우 마우스는 대개 한 번에 길게 (실측)
   const strokes = MAC ? (total > 650 ? Math.round(rand(2, 3.4)) : total > 300 && Math.random() < 0.45 ? 2 : 1) : (total > 400 && Math.random() < 0.35 ? 2 : 1);
   const start = cur;
@@ -289,6 +300,7 @@ export async function humanWheel(s: PageSession, send: Send, at: Point, total: n
   // 마우스 휠(맥 아님)은 한 칸 100 단위로만 굴린다 (사람 휠에서 50 같은 값은 안 나온다)
   let left = MAC ? Math.abs(total) : Math.max(100, Math.round(Math.abs(total) / 100) * 100);
   let stuck = 0;
+  const frame = !MAC ? 0 : opts.path === false ? 8.3 : await frameMs(s); // 뒤에 숨은 탭은 화면을 그리지 않아 못 잰다
   while (left > 2 && stuck < 2) {
     const before = await moved();
     // 이번 쓸기 동안 커서 밑을 지나갈 iframe·안쪽 칸을 피한다 (자리를 옮기거나, 닿기 전까지만 굴림)
@@ -304,13 +316,15 @@ export async function humanWheel(s: PageSession, send: Send, at: Point, total: n
     let t = 0;
     const stopAt = left - budget;
     if (MAC) {
+      const side = Math.random() < 0.5 ? -1 : 1; // 손가락이 살짝 비스듬히 지나가는 쪽 (한 쓸기 안에서는 한쪽으로만)
       for (const d of swipeDeltas(budget)) {
         if (left <= stopAt && d > 0) continue; // 이번 쓸기 몫을 다 갔으면 꼬리는 줄이고 끝(0)만 보낸다
-        const dx = Math.random() < 0.28 ? (Math.random() < 0.5 ? -1 : 1) * (Math.random() < 0.1 ? 2 : 1) : 0;
+        const dx = d > 0 && Math.random() < 0.28 ? side * (Math.random() < 0.1 ? 2 : 1) : 0; // 끝 이벤트(0)는 가로도 0
         const step = Math.min(d, left - stopAt);
         await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: dx, deltaY: sign * step });
         left -= step;
-        await c.at((t += clamp(8.3 + gauss() * 0.4, 7.5, 9.5)));
+        c.catchUp(t);
+        await c.at((t += clamp(frame + gauss() * frame * 0.05, frame * 0.9, frame * 1.15))); // 화면 한 프레임마다 (마우스 이동과 같은 간격)
       }
     } else {
       // 마우스 휠: 한 칸 100px. 손가락 한 번에 2~3칸(칸 사이 15~50ms)을 굴리고 0.2~0.35초 쉬었다 다시 (실측). 멀리 갈 때는 한 번에 더 많이
@@ -320,6 +334,7 @@ export async function humanWheel(s: PageSession, send: Send, at: Point, total: n
         // 크롬 창에 실제 휠 메시지를 넣으면 사람 휠처럼 부드럽게 스크롤된다 (CDP 휠은 한 번에 이동). 안 되면 CDP 휠
         if (!(opts.osWheel && (await opts.osWheel(at, sign)))) await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x: at.x, y: at.y, deltaX: 0, deltaY: sign * d });
         left -= d;
+        c.catchUp(t);
         await c.at((t += lognormal(24, 0.38, 12, 60)));
       }
     }

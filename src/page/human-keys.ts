@@ -2,7 +2,7 @@
 // - 한글은 두벌식 자판 키(ㄷ = E키)를 누르고 조합 이벤트(compositionstart/update/end)로 "ㄷ → 도 → 돗 → 서 → 성"처럼 조합한다.
 // - 한글·영어가 바뀌면 한/영 전환 키(맥 CapsLock, 윈도우 한/영)를 먼저 누른다.
 // - 키를 누르고 있는 시간·다음 키까지 간격이 무작위라 빠르게 칠 때는 앞 키를 떼기 전에 다음 키를 누른다(겹침).
-// - Shift는 글자보다 먼저 누르고 늦게 뗀다. 영어 글자는 가끔 옆 키를 잘못 쳤다가 지우고 다시 친다.
+// - Shift는 글자보다 먼저 누르고 늦게 뗀다 (앞뒤 키와는 겹치지 않게: 실제로는 그 키도 Shift가 걸린다).
 import type { PageSession } from '../cdp/sessions.js';
 import { charKey, macCommands, parseCombo, type KeyDef } from './keys.js';
 import { clock, lognormal, rand } from './human.js';
@@ -57,70 +57,59 @@ export function compose(keys: string[]): string {
       flush();
       cho = move;
       jung = j;
-    } else if (jung && VOWEL_PAIRS[jung + j] && cho) jung = VOWEL_PAIRS[jung + j];
+    } else if (jung && VOWEL_PAIRS[jung + j]) jung = VOWEL_PAIRS[jung + j];
     else if (cho && !jung) jung = j;
     else { flush(); jung = j; }
   }
   return out + cur();
 }
 
-/** 옆 키 (오타용) */
-const ROWS = ['qwertyuiop', 'asdfghjkl', 'zxcvbnm'];
-function neighbor(ch: string): string | undefined {
-  const lower = ch.toLowerCase();
-  for (let r = 0; r < ROWS.length; r++) {
-    const i = ROWS[r].indexOf(lower);
-    if (i < 0) continue;
-    const opts = [ROWS[r][i - 1], ROWS[r][i + 1]].filter(Boolean);
-    const n = opts[Math.floor(Math.random() * opts.length)];
-    return n && (ch === lower ? n : n.toUpperCase());
-  }
-  return undefined;
-}
-
 type Stroke =
   | { kind: 'char'; ch: string; def: KeyDef; shift: boolean }
   | { kind: 'jamo'; jamo: string; def: KeyDef; shift: boolean }
   | { kind: 'toggle'; def: KeyDef; shift: false; to: 'en' | 'ko' }
-  | { kind: 'back'; def: KeyDef; shift: false };
+  | { kind: 'commit'; def: KeyDef; shift: false };
 
 const TOGGLE: KeyDef = MAC ? { key: 'CapsLock', code: 'CapsLock', keyCode: 20 } : { key: 'HangulMode', code: 'Lang1', keyCode: 21 };
 /** 윈도우 한/영 키는 입력기가 가져가서 페이지에 키 이벤트가 안 간다 (실측) → 보내지 않고 시간만 쓴다 */
 const TOGGLE_SILENT = !MAC;
 /** 입력기가 처리 중인 키: 윈도우는 key가 'Process'(229), 맥은 자모 글자 (실측) */
 const imeKey = (jamo: string) => (MAC ? jamo : 'Process');
-const BACK: KeyDef = { key: 'Backspace', code: 'Backspace', keyCode: 8 };
 const SHIFT = { key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16 };
+/** 조합 끊기: 앞 글자에 다음 자모가 붙어 버릴 때(네+ㅋ → 넼) 사람은 오른쪽 화살표로 조합을 끝내고 이어 친다 */
+const COMMIT_KEY: KeyDef = { key: 'ArrowRight', code: 'ArrowRight', keyCode: 39 };
 /** 맥 Chrome은 지우기 같은 편집 키에 편집 명령을 같이 줘야 실제로 지운다 */
 const BACK_CMD = MAC ? macCommands(parseCombo('Backspace')!) : [];
 
-/** 칠 글자를 사람이 누를 키 순서로 바꾼다 (한/영 전환·오타 포함) */
+/** 칠 글자를 사람이 누를 키 순서로 바꾼다 (한/영 전환 포함). 오타 흉내는 하지 않는다: 틀린 글자를 지우는 사이 멈추거나 글자 수 제한·인증번호 칸이면 값이 틀어진다 */
 /** 한/영 상태는 탭이 아니라 사람(슬롯) 하나의 것이다. 전환 키를 실제로 누른 때에 바뀐다 (도중에 멈추면 누른 데까지만) */
 const slotIme = new Map<number, 'en' | 'ko'>();
 const imeOf = (s: PageSession) => slotIme.get(s.slot) ?? s.imeMode;
 const setIme = (s: PageSession, m: 'en' | 'ko') => { s.imeMode = m; slotIme.set(s.slot, m); };
 export const slotHumanIme = { get: (slot: number) => slotIme.get(slot), set: (slot: number, m: 'en' | 'ko') => { slotIme.set(slot, m); } };
 
-function plan(s: PageSession, text: string, typos: boolean): Stroke[] {
+function plan(s: PageSession, text: string): Stroke[] {
   const out: Stroke[] = [];
   let mode = imeOf(s);
-  const toMode = (m: 'en' | 'ko') => { if (mode !== m) { out.push({ kind: 'toggle', def: TOGGLE, shift: false, to: m }); mode = m; } };
+  // 지금 조합으로 이어지는 한글 묶음 (친 자모, 나와야 할 글자): 다음 글자의 자모가 앞 글자에 붙어 버리면 먼저 조합을 끊는다
+  let segKeys: string[] = s.composing ? jamoKeys(s.composing) : [], segWant = s.composing || '';
+  const toMode = (m: 'en' | 'ko') => { if (mode !== m) { out.push({ kind: 'toggle', def: TOGGLE, shift: false, to: m }); mode = m; segKeys = []; segWant = ''; } };
   for (const ch of text.replace(/\r\n?/g, '\n')) {
     if (isHangul(ch)) {
       toMode('ko');
-      for (const j of jamoKeys(ch)) {
+      const ks = jamoKeys(ch);
+      if (segKeys.length && compose([...segKeys, ...ks]) !== segWant + ch) { out.push({ kind: 'commit', def: COMMIT_KEY, shift: false }); segKeys = []; segWant = ''; }
+      segKeys.push(...ks);
+      segWant += ch;
+      for (const j of ks) {
         const [k, shift] = KEYMAP[j] ?? [j, false];
         out.push({ kind: 'jamo', jamo: j, def: { key: j, code: `Key${k.toUpperCase()}`, keyCode: k.toUpperCase().charCodeAt(0) }, shift });
       }
       continue;
     }
     if (/[a-zA-Z]/.test(ch)) toMode('en');
+    segKeys = []; segWant = ''; // 한글 아닌 키는 조합을 끝낸다
     const { def, shift } = charKey(ch);
-    const wrong = typos && /[a-zA-Z]/.test(ch) && out.length > 1 && Math.random() < 0.03 ? neighbor(ch) : undefined;
-    if (wrong) {
-      const w = charKey(wrong);
-      out.push({ kind: 'char', ch: wrong, def: w.def, shift: w.shift }, { kind: 'back', def: BACK, shift: false });
-    }
     out.push({ kind: 'char', ch, def, shift });
   }
   return out;
@@ -135,7 +124,7 @@ function plan(s: PageSession, text: string, typos: boolean): Stroke[] {
 export function unsupportedForHuman(text: string): string[] {
   const bad = new Set<string>();
   for (const ch of text.replace(/\r\n?/g, '\n')) {
-    if (ch === '\n' || ch === '\t' || isHangul(ch) || (ch >= ' ' && ch <= '~')) continue;
+    if (isHangul(ch) ? compose(jamoKeys(ch)) === ch : ch === '\n' || (ch >= ' ' && ch <= '~')) continue;
     bad.add(ch);
   }
   return [...bad];
@@ -146,12 +135,12 @@ export function unsupportedForHuman(text: string): string[] {
  * 사람은 마지막 글자를 따로 확정하지 않는다: 다른 곳을 누르거나 Tab을 치면 그때 크롬이 조합을 끝낸다(compositionend 하나).
  * 억지로 확정하면 같은 글자의 조합 갱신·입력 이벤트가 한 번 더 찍혀 사람 기록과 달라진다 (실측).
  */
-export async function humanTypeText(s: PageSession, send: Send, text: string, opts: { typos?: boolean; keepOpen?: () => Promise<boolean> } = {}) {
+export async function humanTypeText(s: PageSession, send: Send, text: string, opts: { keepOpen?: () => Promise<boolean> } = {}) {
   const bad = unsupportedForHuman(text);
   if (bad.length) {
     throw new CdpmError(`Not typed (human input): ${bad.slice(0, 10).map((c) => JSON.stringify(c)).join(' ')} can't be typed like a person here (other-language input methods such as Japanese/Chinese, emoji and other symbols are not emulated; they would arrive as non-human key events). Tell the user this text needs those characters and ask how to proceed (type it by hand, or turn human input off for this step).`);
   }
-  const strokes = plan(s, text, opts.typos ?? true);
+  const strokes = plan(s, text);
   // 지금 눌려 있는 키 (멈출 때 떼기 위해)
   const held = new Map<string, Record<string, unknown>>();
   const rawSend = send;
@@ -179,24 +168,43 @@ export async function humanTypeText(s: PageSession, send: Send, text: string, op
     composing = '';
   };
   let t = 0;
-  let shiftUpAt = -1;
+  // Shift 상태: 실제 키보드에서는 Shift가 눌린 동안 친 키는 모두 Shift가 걸린다.
+  // 그래서 Shift는 앞 키들을 다 뗀 뒤에 누르고, Shift 없는 다음 키를 누르기 전에 뗀다 (키마다 붙는 Shift 표시와 실제 상태가 늘 같게)
+  let shiftHeld = false, shiftUpWant = 0, shiftUpMin = 0;
+  const shiftUp = (u: number) => at(u, () => send('Input.dispatchKeyEvent', { type: 'keyUp', ...SHIFT, modifiers: 0 }));
+  let lastUpAll = 0; // 지금까지 누른 키 중 가장 늦게 떼는 시각
+  const lastUpOf = new Map<string, number>(); // 같은 키는 떼기 전에 다시 누를 수 없다
   for (let i = 0; i < strokes.length; i++) {
     const st = strokes[i], prev = strokes[i - 1];
-    // 다음 키까지 간격 (로그정규, 대부분 80~400ms). 전환 키·띄어쓰기 뒤·오타 고치기 전은 조금 더 쉰다
+    // 다음 키까지 간격 (로그정규, 대부분 80~400ms). 전환 키·띄어쓰기 뒤는 조금 더 쉰다
     let gap = i === 0 ? rand(40, 160) : lognormal(160, 0.42, 55, 900);
     if (prev?.kind === 'toggle' || st.kind === 'toggle') gap += rand(80, 320);
     if (prev?.kind === 'char' && prev.ch === ' ' && Math.random() < 0.3) gap += rand(100, 450);
-    if (st.kind === 'back') gap += rand(150, 450);
     t += gap;
     const hold = st.kind === 'toggle' ? rand(40, 150) : lognormal(100, 0.22, 45, 200);
-    const down = t, up = t + hold;
-    if (st.shift) {
-      // Shift는 먼저 누르고 늦게 뗀다. 이어서 Shift 글자를 치면 계속 누르고 있다
-      if (shiftUpAt < down) at(down - rand(70, 240), () => send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...SHIFT, modifiers: 8 }));
-      const next = strokes[i + 1];
-      shiftUpAt = next?.shift ? up + 9999 : up + rand(20, 350);
-      if (!next?.shift) { const u = shiftUpAt; at(u, () => send('Input.dispatchKeyEvent', { type: 'keyUp', ...SHIFT, modifiers: 0 })); }
+    // 같은 키(ll, ㅇㅇ 등): 앞에 누른 것을 뗀 뒤에야 다시 누른다
+    const sameUp = lastUpOf.get(st.def.code);
+    if (sameUp !== undefined && t < sameUp + 15) t = sameUp + rand(15, 45);
+    if (shiftHeld && !st.shift) {
+      // Shift는 앞 글자를 뗀 뒤 늦게 떼지만, Shift 없는 이 키를 누르기 전에는 뗀다
+      let u = Math.min(shiftUpWant, t - rand(8, 30));
+      if (u < shiftUpMin) { u = shiftUpMin; t = Math.max(t, u + rand(15, 45)); }
+      shiftUp(u);
+      shiftHeld = false;
     }
+    if (st.shift && !shiftHeld) {
+      // Shift는 글자보다 먼저 누른다. 다만 앞에 누른 키를 모두 뗀 뒤에 (아니면 그 키를 떼는 이벤트가 Shift 없이 찍힌다)
+      let sd = t - rand(70, 240);
+      const after = lastUpAll + rand(10, 40);
+      if (sd < after) { sd = after; t = Math.max(t, sd + rand(40, 120)); }
+      at(sd, () => send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...SHIFT, modifiers: 8 }));
+      shiftHeld = true;
+    }
+    const down = t, up = t + hold;
+    lastUpOf.set(st.def.code, up);
+    lastUpAll = Math.max(lastUpAll, up);
+    // 이어서 Shift 글자를 치면 계속 누르고 있다
+    if (st.shift) { shiftUpMin = up + rand(8, 20); shiftUpWant = up + rand(20, 350); }
     const mods = st.shift ? 8 : 0;
     const d = st.def;
     if (st.kind === 'toggle') {
@@ -207,6 +215,15 @@ export async function humanTypeText(s: PageSession, send: Send, text: string, op
         if (composing) { await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: imeKey(d.key), code: d.code, windowsVirtualKeyCode: 229, modifiers: 0 }); await commit(); }
         else await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: 0 });
         setIme(s, to);
+      });
+      at(up, () => send('Input.dispatchKeyEvent', { type: 'keyUp', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: 0 }));
+      continue;
+    }
+    if (st.kind === 'commit') {
+      // 조합 중 화살표: 입력기가 받아 조합을 확정한다 (키 눌림은 입력기 처리 중 229)
+      at(down, async () => {
+        if (composing) { await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: imeKey(d.key), code: d.code, windowsVirtualKeyCode: 229, modifiers: 0 }); await commit(); }
+        else await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: 0 });
       });
       at(up, () => send('Input.dispatchKeyEvent', { type: 'keyUp', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: 0 }));
       continue;
@@ -236,9 +253,7 @@ export async function humanTypeText(s: PageSession, send: Send, text: string, op
           if (ch) await send('Input.dispatchKeyEvent', { type: 'char', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: mods, text: ch === '\n' ? '\r' : ch, unmodifiedText: ch === '\n' ? '\r' : ch });
           return;
         }
-        if (st.kind === 'char') {
-          await send('Input.dispatchKeyEvent', { type: 'keyDown', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: mods, text: d.text ?? st.ch, unmodifiedText: d.text ?? st.ch });
-        } else await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: 0, ...(st.kind === 'back' && BACK_CMD.length ? { commands: BACK_CMD } : {}) });
+        await send('Input.dispatchKeyEvent', { type: 'keyDown', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: mods, text: d.text ?? st.ch, unmodifiedText: d.text ?? st.ch });
       });
     }
     if (st.kind === 'jamo' && !MAC) {
@@ -253,12 +268,14 @@ export async function humanTypeText(s: PageSession, send: Send, text: string, op
     }
     at(up, () => send('Input.dispatchKeyEvent', { type: 'keyUp', key: d.key, code: d.code, windowsVirtualKeyCode: d.keyCode, modifiers: mods }));
   }
+  if (shiftHeld) shiftUp(shiftUpWant);
   evs.sort((a, b) => a.t - b.t || a.seq - b.seq);
   const c = clock();
   try {
     for (const e of evs) {
       await c.at(e.t);
       await e.run();
+      c.catchUp(e.t); // 보내기가 밀렸으면 뒤 키들도 그만큼 미룬다 (누르는 시간·간격이 1ms로 뭉개지지 않게)
     }
     if (composing && opts.keepOpen && (await opts.keepOpen().catch(() => false))) s.composing = composing;
     else await commit();
@@ -285,8 +302,10 @@ export async function humanClear(s: PageSession, send: Send, length: number, sel
     t += i === 0 ? rand(40, 150) : lognormal(230, 0.35, 90, 600);
     await c.at(t);
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8, ...(BACK_CMD.length ? { commands: BACK_CMD } : {}) });
+    c.catchUp(t);
     await c.at((t += lognormal(105, 0.2, 50, 180)));
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Backspace', code: 'Backspace', windowsVirtualKeyCode: 8 });
+    c.catchUp(t);
   }
   await new Promise((r) => setTimeout(r, rand(150, 400)));
 }

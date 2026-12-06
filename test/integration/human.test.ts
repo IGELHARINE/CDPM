@@ -22,6 +22,8 @@ const ENV_A = { ...BASE, CDPM_TEST_HUMAN_HEADLESS: '1' };
 const ENV_B = { ...BASE };
 
 const HUMAN = 40; // 휴먼 슬롯 (A가 시험용으로 헤드리스 허용)
+// CDPM_IT_WINDOWED=1: 휴먼 슬롯을 실제 창으로 띄워 시험한다 (창을 맨 앞으로 가져오는 확인·윈도우 실제 휠 메시지까지). 사용자가 쓰지 않는 PC에서만
+const WINDOWED = process.env.CDPM_IT_WINDOWED === '1';
 const EVAL = 41; // 휴먼 슬롯 browser_eval 거절 (B)
 const MEMO = 42; // 휴먼 슬롯 기억 → 헤드리스 거절 → human: false로 풀기
 const NOHEAD = 43; // 환경 변수 없이 헤드리스 슬롯에 human: true → 경고만, 기억 안 함
@@ -78,11 +80,11 @@ const LOGGER = `<script>
   const rec = (e) => {
     const o = { type: e.type, where, t: Math.round((performance.timeOrigin + e.timeStamp) * 10) / 10, trusted: e.isTrusted, id: e.target && e.target.id || '', sy: Math.round(window.scrollY) };
     if ('clientX' in e) { o.x = e.clientX; o.y = e.clientY; o.ox = e.offsetX; o.oy = e.offsetY; }
-    if ('key' in e) o.key = e.key;
+    if ('key' in e) { o.key = e.key; o.code = e.code; o.sh = e.shiftKey; o.ct = e.ctrlKey; o.rep = e.repeat; o.kc = e.keyCode; }
     if ('data' in e) o.data = e.data;
     top_.__log.push(o);
   };
-  for (const t of ['mousemove', 'mousedown', 'mouseup', 'click', 'wheel', 'keydown', 'compositionstart', 'compositionupdate', 'compositionend', 'input']) addEventListener(t, rec, { capture: true, passive: true });
+  for (const t of ['mousemove', 'mousedown', 'mouseup', 'click', 'wheel', 'keydown', 'keyup', 'compositionstart', 'compositionupdate', 'compositionend', 'input']) addEventListener(t, rec, { capture: true, passive: true });
   addEventListener('scroll', rec, { capture: true, passive: true });
 })();
 </script>`;
@@ -111,6 +113,8 @@ const PAGES: Record<string, string> = {
   '/type': `${head('타자')}<body style="margin:20px">
 <p><label>이름 <input id="name" type="text"></label></p>
 <p><label>짧은글 <input id="short" type="text" value="abc"></label></p>
+<p><label>섞은글 <input id="mixed" type="text"></label></p>
+<p><label>인증번호 <input id="otp" type="text" maxlength="6" autocomplete="one-time-code"></label></p>
 <p><label>외국어 <input id="foreign" type="text" value="그대로"></label></p>
 <p><label>예약일 <input id="picker" type="text" readonly value="2026-01-01"></label></p>
 <p><label>날짜 <input id="d" type="date"></label></p>
@@ -179,13 +183,14 @@ describe('휴먼 입력·좌표 클릭 통합', { timeout: 1_500_000 }, () => {
   // ---------- 휴먼 슬롯 켜기 ----------
 
   it('시험용 환경 변수가 있으면 헤드리스 휴먼 슬롯이 켜지고 기억된다', LONG, async () => {
-    const r = await call(a, 'browser_launch', { slot: HUMAN, agent: 'h', headless: true, human: true, url: `${U}/click` });
+    const r = await call(a, 'browser_launch', { slot: HUMAN, agent: 'h', headless: !WINDOWED, human: true, url: `${U}/click` });
     assert.equal(r.isError, false, r.text);
-    assert.match(r.text, /Started slot 40 Chrome headless/);
+    assert.match(r.text, WINDOWED ? /Started slot 40 Chrome/ : /Started slot 40 Chrome headless/);
     assert.match(r.text, /Human input on/);
     assert.ok(humanSlotsFile().includes(HUMAN), JSON.stringify(humanSlotsFile()));
     const st = await call(a, 'browser_status', {});
-    assert.match(st.text, /\[Slot 40\] port 29600 · headless · human input/);
+    assert.match(st.text, WINDOWED ? /\[Slot 40\] port 29600 · .*human input/ : /\[Slot 40\] port 29600 · headless · human input/);
+    if (WINDOWED) assert.doesNotMatch(st.text.split('\n').find((l) => l.includes('[Slot 40]')) ?? '', /headless/, '창으로 떠야 함');
   });
 
   // ---------- 휴먼 클릭 ----------
@@ -334,6 +339,63 @@ describe('휴먼 입력·좌표 클릭 통합', { timeout: 1_500_000 }, () => {
     assert.deepEqual(ends.map((e) => e.data), ['성'], JSON.stringify(after));
     assert.ok(!after.some((e) => e.type === 'compositionupdate' || e.type === 'input'), JSON.stringify(after));
     assert.equal(await pageJson<string>(a, HUMAN, "document.getElementById('name').value"), '도성');
+  });
+
+  it('휴먼 타자: 페이지가 받은 키 이벤트가 실제 키보드 순서 (Shift가 눌린 동안의 키만 Shift, 같은 키를 떼기 전에 또 누르지 않음, 지우기 없음)', LONG, async () => {
+    const snap = (await call(a, 'browser_snapshot', { slot: HUMAN, agent: 'h' })).text;
+    const fields: [RegExp, string, string][] = [
+      [/textbox "섞은글" \[(e\d+)\]/, 'mixed', 'Hello World! 했어요 OK 빠빠 네ㅋㅋ 좋아ㅎㅎ Mississippi ABC'],
+      [/textbox "인증번호" \[(e\d+)\]/, 'otp', '483920'],
+    ];
+    for (const [re, id, text] of fields) {
+      await pageJson(a, HUMAN, RESET);
+      const r = await call(a, 'browser_type', { slot: HUMAN, agent: 'h', ref: ref(snap, re), text });
+      assert.equal(r.isError, false, r.text);
+      await new Promise((res) => setTimeout(res, 400)); // 마지막 키를 떼는 이벤트까지
+      const keys = (await readLog(a, HUMAN, ['keydown', 'keyup'])) as (Ev & { code: string; sh: boolean; rep: boolean })[];
+      const bad: string[] = [];
+      let shift = false;
+      const held = new Set<string>();
+      for (const e of keys) {
+        if (!e.trusted) bad.push(`스크립트 이벤트 ${e.type} ${e.key}`);
+        if (e.key === 'Shift') { shift = e.type === 'keydown'; continue; }
+        if (e.sh !== shift) bad.push(`${e.type} ${e.key}/${e.code}: shiftKey ${e.sh}, 실제 Shift ${shift}`);
+        if (e.key === 'Backspace') bad.push('지우기를 누름 (오타 흉내 없음)');
+        if (e.type === 'keydown') { if (held.has(e.code) && !e.rep) bad.push(`떼기 전에 ${e.code}를 또 누름`); held.add(e.code); }
+        else held.delete(e.code);
+      }
+      assert.deepEqual(bad, [], JSON.stringify(keys.map((e) => `${e.type[3]}${e.key}${e.sh ? '^' : ''}`)));
+      assert.equal(held.size, 0, `눌린 채 남은 키: ${[...held]}`);
+      assert.ok(!shift, 'Shift가 눌린 채 남음');
+      await call(a, 'browser_click', { slot: HUMAN, agent: 'h', ref: ref(snap, /textbox "이름" \[(e\d+)\]/) }); // 조합 중인 마지막 글자를 끝낸다
+      assert.equal(await pageJson<string>(a, HUMAN, `document.getElementById('${id}').value`), text);
+    }
+  });
+
+  it('휴먼 키: 조합 중 Backspace는 마지막 자모만, Enter는 입력기가 먼저 받아 확정, 단축키의 Shift·Ctrl 표시는 눌린 키대로', LONG, async () => {
+    const snap = (await call(a, 'browser_snapshot', { slot: HUMAN, agent: 'h' })).text;
+    const mixed = ref(snap, /textbox "섞은글" \[(e\d+)\]/);
+    type K = Ev & { code: string; sh: boolean; ct: boolean; kc: number };
+    // 한 → Backspace → 하 (조합 중인 글자에서 ㄴ만 지움)
+    assert.equal((await call(a, 'browser_type', { slot: HUMAN, agent: 'h', ref: mixed, text: '한', clear: true })).isError, false);
+    await pageJson(a, HUMAN, RESET);
+    assert.equal((await call(a, 'browser_press_key', { slot: HUMAN, agent: 'h', key: 'Backspace' })).isError, false);
+    const bs = (await readLog(a, HUMAN, ['keydown', 'compositionupdate', 'compositionend'])) as K[];
+    assert.deepEqual(bs.filter((e) => e.type === 'keydown').map((e) => e.kc), [229], JSON.stringify(bs));
+    assert.ok(bs.some((e) => e.type === 'compositionupdate' && e.data === '하'), JSON.stringify(bs));
+    // Enter: 키 눌림(229) → 확정 → Enter
+    await pageJson(a, HUMAN, RESET);
+    assert.equal((await call(a, 'browser_press_key', { slot: HUMAN, agent: 'h', key: 'Enter' })).isError, false);
+    const en = (await readLog(a, HUMAN, ['keydown', 'compositionend'])) as K[];
+    assert.deepEqual(en.map((e) => `${e.type}:${e.type === 'keydown' ? e.kc : e.data}`), ['keydown:229', 'compositionend:하', 'keydown:13'], JSON.stringify(en));
+    assert.equal(await pageJson<string>(a, HUMAN, "document.getElementById('mixed').value"), '하');
+    // Control+Shift+ArrowLeft: Ctrl을 누를 때는 아직 Shift가 없고, 뗄 때는 남은 키만
+    await pageJson(a, HUMAN, RESET);
+    assert.equal((await call(a, 'browser_press_key', { slot: HUMAN, agent: 'h', key: 'Control+Shift+ArrowLeft' })).isError, false);
+    assert.equal((await call(a, 'browser_press_key', { slot: HUMAN, agent: 'h', key: 'Shift+a' })).isError, false);
+    const ks = ((await readLog(a, HUMAN, ['keydown', 'keyup'])) as K[]).map((e) => `${e.type === 'keydown' ? 'v' : '^'}${e.key}${e.ct ? 'C' : ''}${e.sh ? 'S' : ''}`);
+    // 한글 상태에서 글자 키(Shift+a)를 누르면 사람처럼 한/영을 먼저 바꾼다 (맥 CapsLock, 윈도우 한/영은 페이지에 안 옴)
+    assert.deepEqual(ks, ['vControlC', 'vShiftCS', 'vArrowLeftCS', '^ArrowLeftCS', '^ShiftC', '^Control', ...(process.platform === 'darwin' ? ['vCapsLock', '^CapsLock'] : []), 'vShiftS', 'vAS', '^AS', '^Shift'], JSON.stringify(ks));
   });
 
   it('휴먼 타자: 짧은 글 지우기는 Backspace 여러 번 (전체 선택 없이)', LONG, async () => {

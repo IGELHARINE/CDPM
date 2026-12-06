@@ -1,7 +1,7 @@
 // 휴먼 입력: 누를 자리·마우스 길이 사람 손처럼 나오는지 (Chrome 없이 확인)
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
-import { humanMove, pointInQuad, swipeDeltas } from '../../src/page/human.js';
+import { humanMove, humanWheel, pointInQuad, swipeDeltas } from '../../src/page/human.js';
 import { compose, jamoKeys } from '../../src/page/human-keys.js';
 import { humanOn } from '../../src/service.js';
 import type { PageSession } from '../../src/cdp/sessions.js';
@@ -55,6 +55,39 @@ describe('휴먼 입력', () => {
       assert.ok(Math.max(...d) <= 40, String(Math.max(...d)));
       assert.ok(d.slice(-4, -1).every((v) => v === 1));
       assert.ok(d.length > 30, `이벤트 ${d.length}`);
+    }
+  });
+
+  it('마우스는 화면 밖(음수·창 너머) 좌표를 보내지 않고, 소수점 목표도 정수로 도착한다', async () => {
+    const view = { w: 1280, h: 800 };
+    for (let k = 0; k < 40; k++) {
+      const sent: { x: number; y: number }[] = [];
+      // 처음 이동은 탭 줄(y=0)에서 들어오고, 목표는 맨 위 가장자리 근처 (휘거나 지나치면 화면 밖으로 나가기 쉬움)
+      const s = { slot: 7000 + k, evaluate: async () => ({ value: view }) } as unknown as PageSession;
+      const to = { x: 20 + Math.random() * 1240 + 0.5, y: 3 + Math.random() * 10 + 0.5 };
+      await humanMove(s, async (_m, p) => { sent.push({ x: p.x as number, y: p.y as number }); }, to);
+      for (const p of sent) {
+        assert.ok(p.x >= 0 && p.y >= 0 && p.x < view.w && p.y < view.h, `화면 밖 ${JSON.stringify(p)}`);
+        assert.ok(Number.isInteger(p.x) && Number.isInteger(p.y), `소수점 ${JSON.stringify(p)}`);
+      }
+      assert.deepEqual(sent.at(-1), { x: Math.round(to.x), y: Math.round(to.y) });
+    }
+  });
+
+  it('트랙패드 휠(맥): 쓸기 끝(0) 이벤트는 가로도 0, 한 쓸기 안의 가로 흔들림은 한쪽으로만', { skip: process.platform !== 'darwin' }, async () => {
+    for (let k = 0; k < 6; k++) {
+      const ev: { dx: number; dy: number }[] = [];
+      let pos = 0;
+      const s = { slot: 7500 + k, mouse: { x: 600, y: 400 }, evaluate: async () => ({ value: { w: 1280, h: 800 } }) } as unknown as PageSession;
+      await humanWheel(s, async (m, p) => { if (m === 'Input.dispatchMouseEvent' && p.type === 'mouseWheel') { ev.push({ dx: p.deltaX as number, dy: p.deltaY as number }); pos += p.deltaY as number; } }, { x: 600, y: 400 }, 900, async () => pos, { path: false });
+      let swipe: number[] = [];
+      for (const e of ev) {
+        if (e.dy === 0) {
+          assert.equal(e.dx, 0, '끝 이벤트 가로값');
+          assert.ok(new Set(swipe.filter((x) => x).map(Math.sign)).size <= 1, `가로 흔들림 방향 ${swipe}`);
+          swipe = [];
+        } else swipe.push(e.dx);
+      }
     }
   });
 
