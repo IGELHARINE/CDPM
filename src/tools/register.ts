@@ -40,7 +40,7 @@ import { MESSAGE_NOTE, formatHeader, formatMessages, formatSlotStatus } from './
 import { fencePage, readAfter, type ReadMode } from './read.js';
 import { endUserWait, startUserWait, userWaitLines } from '../user-wait.js';
 import { isManagedEngine } from '../runtime.js';
-import { codexListChangedOn, isCodexClient } from '../codex-setup.js';
+import { isCodexClient } from '../codex-setup.js';
 
 /** 에이전트가 마지막으로 다룬 탭 (보기 도구에서 tab을 생략했을 때 우선). key: `${slot}:${agent}` */
 const lastTabOf = new Map<string, string>();
@@ -152,7 +152,6 @@ async function checkForeign(slot: number): Promise<void> {
   for (const e of await recordForeign(slot, list)) notifyForeign(slot, e);
 }
 
-let codexToldSetup = false;
 /** 이미 보여준 슬롯 알림 (슬롯:에이전트:시각) */
 const shownNotices = new Set<string>();
 
@@ -185,11 +184,6 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
     const blocks = liveBlocks(t);
     if (blocks.length) blockLines.push(`[${t.id}] blocking requests: ${describeRules(blocks)}`);
   }
-  // Codex: 업데이트로 새 도구가 생겨도 다시 켜야 보이는 설정이면 한 번 권한다 (이 프로세스에서 한 번)
-  if (!codexToldSetup && isCodexClient(getClientName()) && !codexListChangedOn()) {
-    codexToldSetup = true;
-    warnings.push('[setup] In this Codex setup, tools added by a CDPM update only appear after /new or a Codex restart. Ask the user once, in one short line, whether to run `cdpm setup codex` (turns on Codex\'s mcp_tool_list_changed so new CDPM tools appear right away, and installs the cdpm-browser subagent role; it edits ~/.codex/config.toml with a backup). Run it only if they agree. If Codex keeps asking approval for each CDPM tool call, also offer \`cdpm setup codex --allow-tools\` (stops those prompts; only if they want it).');
-  }
   // 다른 에이전트가 사용자 차례(캡차·로그인 등)를 기다리는 중이면 한 번 알린다 (어느 슬롯이든)
   warnings.push(...userWaitLines(agent));
   // Chrome 권한 요청 말풍선 (페이지 밖 브라우저 화면이라 스냅샷에 안 보인다)
@@ -207,7 +201,7 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
   if (isOutdated() && !isManagedEngine() && !outdatedTold.has(agent)) {
     if (outdatedTold.size > 500) outdatedTold.clear();
     outdatedTold.add(agent);
-    warnings.push(`CDPM was updated to ${installedVersion()} but this session still runs ${VERSION}. Browser control works as before; slot icons are left to sessions on the new version. Tell the user to reconnect CDPM in this session (/mcp → reconnect) to load the update. Background CDPM servers on this PC (cdpm serve, the observer and its phone page) switch to the new version by themselves within a minute; if one still shows the old version, run \`cdpm serve\` / \`cdpm observe\` again. The user's other PCs (remote slots) run their own copy: update CDPM there too.`);
+    warnings.push(`CDPM was updated to ${installedVersion()} but this session still runs ${VERSION}. Browser control and slot icons work as before. Tell the user to reconnect CDPM in this session (Claude Code: /mcp → reconnect; Codex: restart it) to load the update. Background CDPM servers on this PC (cdpm serve, the observer and its phone page) switch to the new version by themselves within a minute; if one still shows the old version, run \`cdpm serve\` / \`cdpm observe\` again. The user's other PCs (remote slots) run their own copy: update CDPM there too.`);
   }
   // 인쇄 미리보기 (탭 목록에는 안 넣는다). 어느 탭 것인지는 제목으로 맞춘다
   for (const p of await listPrintPreviews(slot).catch(() => [])) {

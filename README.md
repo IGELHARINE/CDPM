@@ -142,7 +142,7 @@ Claude Code then asks before each CDPM input or click. If you'd rather not be as
 cdpm setup codex
 ```
 
-Registers CDPM in Codex, installs the `cdpm-browser` subagent role (`~/.codex/agents/cdpm-browser.toml`, so Codex hands each slot to its own subagent with `spawn_agent`), and turns on Codex's `mcp_tool_list_changed` (Codex 0.164+) so tools added by a CDPM update show up without restarting Codex. `config.toml` is backed up before it is changed; running it again changes nothing. Add `--allow-tools` to stop Codex asking for approval on every CDPM tool call (`--ask-tools` undoes it).
+Registers CDPM in Codex, installs the `cdpm-browser` subagent role (`~/.codex/agents/cdpm-browser.toml`, so Codex hands each slot to its own subagent with `spawn_agent`), and leaves the rest of your Codex settings alone. Running it again changes nothing. Add `--allow-tools` to stop Codex asking for approval on every CDPM tool call (`--ask-tools` undoes it; `config.toml` is backed up first).
 
 ### Other MCP clients (Cursor, Claude Desktop, ...)
 
@@ -180,7 +180,7 @@ node dist/cli.js install
 cdpm update
 ```
 
-It installs the latest version from npm and checks it. Open Claude Code and Codex windows switch to it by themselves within seconds: no `/mcp` reconnect, no slot restart, and calls that are running (a long `browser_wait`, say) finish on the old version. (Updating *to* 0.1.40 is the last time open windows need `/mcp` reconnect, or a Codex restart.) Without `cdpm update`: `npm install -g cdpm-mcp@latest`. From a clone: `git fetch origin && git reset --hard origin/main` and `npm install`. The MCP registration and status line setting stay as they are. Check the version with `node dist/cli.js --version`; changes are listed in [CHANGELOG.md](CHANGELOG.md).
+It installs the latest version from npm and checks it. Slots keep running (no restart) and keep their icons. Each open Claude Code window then needs `/mcp` → reconnect (Codex: restart it) to load the new version. Without `cdpm update`: `npm install -g cdpm-mcp@latest`. From a clone: `git fetch origin && git reset --hard origin/main` and `npm install`. The MCP registration and status line setting stay as they are. Check the version with `node dist/cli.js --version`; changes are listed in [CHANGELOG.md](CHANGELOG.md).
 
 Or just ask Claude: "update CDPM". When a new version is out, Claude asks once whether to update.
 

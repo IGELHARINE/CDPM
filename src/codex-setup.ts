@@ -1,7 +1,6 @@
 // Codex CLI용 설정. Claude Code의 자동 설정(auto-setup.ts)에 해당한다.
 // - cdpm-browser 역할(~/.codex/agents/cdpm-browser.toml): Codex 서브에이전트(spawn_agent의 agent_type)가 CDPM 규칙을 알고 시작하게. 자동으로 넣는다(추가만 함).
-// - Codex에 CDPM 등록(codex mcp add)과 [features] mcp_tool_list_changed(업데이트로 새 도구가 생기면 Codex를 다시 켜지 않아도 보이게):
-//   사용자 설정을 바꾸므로 `cdpm setup codex`를 사용자가 허락했을 때만 한다.
+// - Codex에 CDPM 등록(codex mcp add), 묻지 않고 쓰기(--allow-tools): 사용자 설정을 바꾸므로 `cdpm setup codex`를 사용자가 했을 때만.
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -52,40 +51,11 @@ function readConfig(file = codexConfigPath()): string {
   try { return fs.readFileSync(file, 'utf8'); } catch { return ''; }
 }
 
-/** config.toml의 [features] 표에 mcp_tool_list_changed = true가 있는지 */
-export function codexListChangedOn(text = readConfig()): boolean {
-  const m = /^\[features\][^\n]*\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m.exec(text);
-  return !!m && /^\s*mcp_tool_list_changed\s*=\s*true\b/m.test(m[1]);
-}
-
 /** config.toml에 CDPM이 MCP 서버로 등록돼 있는지 ([mcp_servers.이름]의 command/args에 cdpm) */
 export function codexHasCdpm(text = readConfig()): boolean {
   const re = /^\[mcp_servers\.([^\]]+)\]([\s\S]*?)(?=^\[|$(?![\s\S]))/gm;
   for (let m; (m = re.exec(text));) if (/cdpm/i.test(m[1]) || /cdpm|cdp[_-]?mcp/i.test(m[2])) return true;
   return false;
-}
-
-/** [features] mcp_tool_list_changed = true를 넣는다 (다른 내용은 그대로) */
-export function enableCodexListChanged(file = codexConfigPath()): string {
-  const text = readConfig(file);
-  if (codexListChangedOn(text)) return 'Codex already picks up new CDPM tools without a restart (mcp_tool_list_changed is on).';
-  let next: string;
-  const hdr = /^\[features\][^\n]*\n/m.exec(text);
-  if (hdr) {
-    // 같은 키가 false로 있으면 true로 바꾸고, 없으면 표 머리 바로 아래에 넣는다
-    const body = /^\[features\][^\n]*\n([\s\S]*?)(?=^\[|$(?![\s\S]))/m.exec(text)!;
-    const start = hdr.index + hdr[0].length;
-    const fixed = /^\s*mcp_tool_list_changed\s*=.*$/m.test(body[1])
-      ? body[1].replace(/^\s*mcp_tool_list_changed\s*=.*$/m, 'mcp_tool_list_changed = true')
-      : `mcp_tool_list_changed = true\n${body[1]}`;
-    next = text.slice(0, start) + fixed + text.slice(start + body[1].length);
-  } else {
-    next = `${text}${text && !text.endsWith('\n') ? '\n' : ''}\n[features]\nmcp_tool_list_changed = true\n`;
-  }
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  if (fs.existsSync(file)) fs.copyFileSync(file, `${file}.cdpm-backup`);
-  fs.writeFileSync(file, next);
-  return `Turned on mcp_tool_list_changed in ${file} (backup: ${file}.cdpm-backup). New CDPM tools now appear in Codex without restarting it.`;
 }
 
 /** Codex에 CDPM을 MCP 서버로 등록 (codex mcp add). 이미 있으면 그대로 */
@@ -117,9 +87,9 @@ export function allowCodexTools(file = codexConfigPath(), on = true): string {
   return on ? `Codex now uses CDPM tools without asking each time (${file}, backup kept). Undo: cdpm setup codex --ask-tools` : `Codex asks again before CDPM tools (${file}).`;
 }
 
-/** `cdpm setup codex`: 등록 + 역할 + 새 도구 바로 보이기 (+ --allow-tools면 묻지 않고 쓰기) */
+/** `cdpm setup codex`: 등록 + 역할 (+ --allow-tools면 묻지 않고 쓰기) */
 export function setupCodex(opts: { allowTools?: boolean; askTools?: boolean } = {}): string[] {
-  const out = [registerCodexMcp(), setupCodexRole(), enableCodexListChanged()];
+  const out = [registerCodexMcp(), setupCodexRole()];
   if (opts.allowTools) out.push(allowCodexTools());
   if (opts.askTools) out.push(allowCodexTools(codexConfigPath(), false));
   return out;

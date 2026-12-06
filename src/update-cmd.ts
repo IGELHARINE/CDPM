@@ -1,6 +1,6 @@
 // `cdpm update`: npm에서 최신 CDPM을 받아 설치하고 확인한다.
-// 설치되면 열려 있는 Claude Code·Codex 창의 CDPM(엔진), cdpm serve, 옵저버가 1분 안에 스스로 새 버전으로 바뀐다
-// (/mcp 다시 연결·슬롯 재시작 없음). 다른 PC의 원격 슬롯은 그 PC에서 따로 cdpm update.
+// 설치되면 cdpm serve·옵저버는 1분 안에 스스로 새 버전으로 바뀌고, 슬롯은 그대로 돈다.
+// 열려 있는 Claude Code 창은 /mcp 다시 연결(Codex는 다시 켜기)해야 새 버전을 쓴다. 다른 PC의 원격 슬롯은 그 PC에서 따로 cdpm update.
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { CdpmError } from './errors.js';
@@ -29,8 +29,9 @@ export async function updateCommand(rest: string[]): Promise<void> {
   if (now !== target) throw new CdpmError(`설치 뒤 버전이 ${now ?? '알 수 없음'}이에요 (기대: ${target}). npm 전역 경로가 이 CDPM과 다른지 확인하세요.`);
   console.log([
     `CDPM ${target} 설치됨.`,
-    '- 열려 있는 Claude Code·Codex 창의 CDPM은 몇 초 안에 스스로 새 버전으로 바뀌어요 (/mcp 다시 연결·슬롯 재시작 필요 없음).',
-    '- cdpm serve와 옵저버(폰 화면 포함)도 1분 안에 새 버전으로 바뀌어요.',
+    '- 슬롯은 그대로 켜져 있어요 (다시 켤 필요 없음).',
+    '- cdpm serve와 옵저버(폰 화면 포함)는 1분 안에 스스로 새 버전으로 바뀌어요.',
+    '- 열려 있는 Claude Code 창은 /mcp → 다시 연결(Codex는 다시 켜기)하면 새 버전을 써요.',
     '- 다른 PC의 원격 슬롯을 쓰면 그 PC에서도 cdpm update 하세요.',
   ].join('\n'));
 }

@@ -5,7 +5,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { browserConnection } from '../cdp/sessions.js';
 import { paths } from '../paths.js';
-import { isOutdated } from '../version.js';
 import { encodePng, renderIcon } from './icon.js';
 
 export const DOCK_SUPPORTED = process.platform === 'darwin';
@@ -41,8 +40,8 @@ const applied = new Set<string>();
 
 /** macOS에서만: 슬롯 Chrome의 Dock 아이콘을 슬롯 아이콘으로. 실패해도 조용히 넘어간다 (보기용 기능). */
 export async function applyDock(slot: number, pid: number | undefined): Promise<void> {
-  // 옛 코드로 도는 CDPM은 Dock 아이콘을 건드리지 않는다 (새 코드로 도는 CDPM과 서로 덮어쓰지 않게)
-  if (!DOCK_SUPPORTED || isOutdated()) return;
+  // 옛 코드로 도는 CDPM도 계속 넣는다 (아이콘 디자인은 더 바꾸지 않으므로 같은 그림)
+  if (!DOCK_SUPPORTED) return;
   const key = `${slot}:${pid}`;
   if (applied.has(key)) return;
   try {
@@ -64,7 +63,6 @@ export function startDockRefresher(slots: () => { slot: number; pid?: number; he
   if (!DOCK_SUPPORTED) return;
   const mark = path.join(path.dirname(paths.icon(1)), 'dock-refresh.json');
   setInterval(() => {
-    if (isOutdated()) return;
     try {
       const last = JSON.parse(fs.readFileSync(mark, 'utf8')) as { at: number };
       if (Date.now() - last.at < everyMs - 5000) return;

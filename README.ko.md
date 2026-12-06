@@ -142,7 +142,7 @@ cdpm install
 cdpm setup codex
 ```
 
-Codex에 CDPM을 등록하고, `cdpm-browser` 서브에이전트 역할(`~/.codex/agents/cdpm-browser.toml`: Codex가 슬롯마다 `spawn_agent`로 서브에이전트를 맡기게)을 넣고, 업데이트로 생긴 새 도구가 Codex를 다시 켜지 않아도 보이게 `mcp_tool_list_changed`(Codex 0.164 이상)를 켭니다. `config.toml`은 고치기 전에 백업하고, 여러 번 해도 됩니다. `--allow-tools`를 붙이면 CDPM 도구를 쓸 때마다 Codex가 허락을 묻지 않습니다(`--ask-tools`로 되돌림).
+Codex에 CDPM을 등록하고, `cdpm-browser` 서브에이전트 역할(`~/.codex/agents/cdpm-browser.toml`: Codex가 슬롯마다 `spawn_agent`로 서브에이전트를 맡기게)을 넣습니다. 다른 Codex 설정은 건드리지 않고, 여러 번 해도 됩니다. `--allow-tools`를 붙이면 CDPM 도구를 쓸 때마다 Codex가 허락을 묻지 않습니다(`--ask-tools`로 되돌림, `config.toml`은 고치기 전에 백업).
 
 ### 다른 MCP 클라이언트 (Cursor, Claude Desktop 등)
 
@@ -180,7 +180,7 @@ node dist/cli.js install
 cdpm update
 ```
 
-npm에서 최신 버전을 설치하고 확인합니다. 열려 있는 Claude Code·Codex 창은 몇 초 안에 스스로 새 버전으로 바뀝니다: `/mcp` 다시 연결도, 슬롯 재시작도 필요 없고, 하던 호출(긴 `browser_wait` 등)은 옛 버전에서 끝까지 갑니다. (0.1.40으로 올릴 때가 열린 창에서 `/mcp` 다시 연결, Codex는 다시 켜기가 필요한 마지막입니다.) `cdpm update` 없이: `npm install -g cdpm-mcp@latest`. 직접 받았다면 클론 폴더에서 `git fetch origin && git reset --hard origin/main` 후 `npm install`을 실행합니다. MCP 등록과 상태줄 설정은 그대로 두어도 됩니다. 버전은 `node dist/cli.js --version`으로 확인하고, 바뀐 점은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.
+npm에서 최신 버전을 설치하고 확인합니다. 슬롯은 그대로 켜져 있고(다시 켤 필요 없음) 아이콘도 유지됩니다. 열려 있는 Claude Code 창은 `/mcp` → 다시 연결(Codex는 다시 켜기)하면 새 버전을 씁니다. `cdpm update` 없이: `npm install -g cdpm-mcp@latest`. 직접 받았다면 클론 폴더에서 `git fetch origin && git reset --hard origin/main` 후 `npm install`을 실행합니다. MCP 등록과 상태줄 설정은 그대로 두어도 됩니다. 버전은 `node dist/cli.js --version`으로 확인하고, 바뀐 점은 [CHANGELOG.md](CHANGELOG.md)에 있습니다.
 
 Claude에게는 "CDPM 업데이트해줘"라고 하면 됩니다. 새 버전이 나오면 Claude가 업데이트할지 한 번 물어봅니다.
 

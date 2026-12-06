@@ -71,7 +71,7 @@ export function updateNote(now = Date.now()): string | undefined {
   if (s.toldVersion === s.latest && s.toldAt && now - s.toldAt < TELL_EVERY_MS) return undefined;
   toldHere = true;
   writeState({ ...s, toldAt: now, toldVersion: s.latest });
-  return `[Update] CDPM ${s.latest} is available (this is ${VERSION}). Ask the user once, in one short line in their language, whether to update now. Only if they agree, run \`cdpm update\` in a shell: it installs and checks the new version, and open Claude Code/Codex windows, cdpm serve and the observer switch to it by themselves within a minute (no /mcp reconnect, no slot restart). Other PCs with remote slots need \`cdpm update\` there too.`;
+  return `[Update] CDPM ${s.latest} is available (this is ${VERSION}). Ask the user once, in one short line in their language, whether to update now. Only if they agree, run \`cdpm update\` in a shell: it installs and checks the new version; cdpm serve and the observer (phone page too) switch to it by themselves within a minute, slots keep running, and each open Claude Code window then needs /mcp → reconnect (Codex: restart) to load it. Other PCs with remote slots need \`cdpm update\` there too.`;
 }
 
 /** 사람이 보는 한 줄 (cdpm status 등). 알림 기록은 건드리지 않는다. */

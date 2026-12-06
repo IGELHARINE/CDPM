@@ -1,5 +1,43 @@
 // Windows 전용: Chrome 창에 슬롯별 AppUserModelID·아이콘을 지정해 작업표시줄 버튼을 분리한다.
+import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import path from 'node:path';
+import { cdpmHome } from '../paths.js';
+
+/**
+ * koffi를 CDPM 저장소에 복사해 둔 것에서 불러온다 (koffi 버전별 폴더).
+ * Windows는 불러온 .node 파일을 잠가서, npm 폴더의 koffi를 그대로 쓰면 CDPM이 켜져 있는 동안
+ * npm install -g(업데이트)가 EBUSY로 실패한다 (실제로 생김). 복사본을 쓰면 npm 폴더는 잠기지 않는다.
+ * koffi는 자기 위치 기준 ../../../@koromix/koffi-<플랫폼>에서 .node를 찾으므로 두 폴더를 같은 모양으로 복사한다.
+ * 못 하면 npm 폴더의 koffi를 그대로 쓴다.
+ */
+function requireKoffi(): any {
+  const req = createRequire(import.meta.url);
+  try {
+    // koffi는 package.json을 내보내지 않는다(exports): 본 파일(index.cjs)의 폴더가 koffi 폴더
+    const kdir = path.dirname(req.resolve('koffi'));
+    if (!fs.existsSync(path.join(kdir, 'package.json'))) return req('koffi');
+    const ver = (JSON.parse(fs.readFileSync(path.join(kdir, 'package.json'), 'utf8')) as { version: string }).version;
+    const plat = `koffi-${process.platform}-${process.arch}`;
+    const ndir = path.join(path.dirname(kdir), '@koromix', plat);
+    if (!fs.existsSync(ndir)) return req('koffi');
+    const dest = path.join(cdpmHome(), 'native', `koffi-${ver}-${process.platform}-${process.arch}`);
+    const ready = path.join(dest, 'ready');
+    if (!fs.existsSync(ready)) {
+      // 여러 CDPM이 동시에 켜져도 깨진 복사본을 쓰지 않게: 임시 폴더에 다 복사한 뒤 이름을 바꾼다
+      const tmp = `${dest}.${process.pid}.tmp`;
+      fs.rmSync(tmp, { recursive: true, force: true });
+      fs.cpSync(kdir, path.join(tmp, 'node_modules', 'koffi'), { recursive: true });
+      fs.cpSync(ndir, path.join(tmp, 'node_modules', '@koromix', plat), { recursive: true });
+      fs.writeFileSync(path.join(tmp, 'ready'), ver);
+      try { fs.renameSync(tmp, dest); } catch { fs.rmSync(tmp, { recursive: true, force: true }); }
+      if (!fs.existsSync(ready)) return req('koffi');
+    }
+    return createRequire(path.join(dest, 'node_modules', 'index.js'))('koffi');
+  } catch {
+    return req('koffi');
+  }
+}
 
 export interface WindowAppProps {
   appId: string;
@@ -52,8 +90,7 @@ export function win32(): Win32 | null {
 }
 
 function load(): Win32 {
-  const require = createRequire(import.meta.url);
-  const koffi = require('koffi');
+  const koffi = requireKoffi();
 
   const user32 = koffi.load('user32.dll');
   const shell32 = koffi.load('shell32.dll');

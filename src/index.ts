@@ -17,12 +17,8 @@ import { DEFAULT_AGENT, registerTools, serverInstructions } from './tools/regist
 import { wrapLocal } from './remote/wrap.js';
 import { VERSION } from './version.js';
 
-/**
- * Claude Code 등이 띄우는 stdio MCP 서버. 기본은 얇은 연결(relay): 실제 일은 PC마다 하나인 CDPM 본체(core)가 한다
- * (업데이트 때 /mcp 다시 연결·슬롯 재시작이 필요 없게). CDPM_DIRECT=1이면 예전처럼 이 프로세스 안에서 직접 한다.
- */
+/** Claude Code·Codex 등이 띄우는 stdio MCP 서버 (창마다 하나, 이 프로세스 안에서 직접 한다). */
 export async function startServer() {
-  if (process.env.CDPM_DIRECT !== '1') return (await import('./relay.js')).startRelay();
   return startDirectServer();
 }
 
@@ -43,16 +39,10 @@ export async function startDirectServer() {
     else if (isCodexClient(getClientName())) autoSetupCodexOnce();
   };
   // 다른 PC의 슬롯("office:3")도 받게 한다 (cdpm serve가 도는 같은 Tailscale 계정의 PC)
-  // 시험 전용: "도구@버전"이면 그 버전 엔진에서만 그 도구를 숨긴다 (업데이트된 엔진과 도구 목록이 달라지는 것을 흉내 냄)
-  const hide = (process.env.CDPM_TEST_ENGINE_HIDE ?? '').split(',').filter(Boolean).filter((x) => !x.includes('@') || x.endsWith(`@${VERSION}`)).map((x) => x.split('@')[0]);
-  if (hide.length) {
-    const reg = server.registerTool.bind(server) as (...a: unknown[]) => unknown;
-    (server as unknown as { registerTool: (...a: unknown[]) => unknown }).registerTool = (name: unknown, ...rest: unknown[]) => (hide.includes(String(name)) ? undefined : reg(name, ...rest));
-  }
   wrapLocal(server, DEFAULT_AGENT);
   registerTools(server);
   await server.connect(new StdioServerTransport());
-  // 창용 연결(relay)이 띄운 엔진: 연결 쪽이 끝나면(파이프가 닫히면) 바로 같이 끝난다 (남아서 슬롯 감시를 계속하지 않게)
+  // 0.1.40 창의 연결(relay)이 띄운 엔진: 연결 쪽이 끝나면(파이프가 닫히면) 바로 같이 끝난다 (남아서 슬롯 감시를 계속하지 않게)
   if (process.env.CDPM_ENGINE === '1') for (const ev of ['end', 'close'] as const) process.stdin.on(ev, () => process.exit(0));
   startBackground();
 }

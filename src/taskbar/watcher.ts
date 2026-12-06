@@ -4,7 +4,6 @@ import { browserLabel, findBrowser } from '../chrome/finder.js';
 import { readRegistry } from '../registry/store.js';
 import { portOf } from '../slots.js';
 import { pidAlive } from '../util.js';
-import { isOutdated } from '../version.js';
 import { ensureIconFile, ICON_VERSION } from './icon.js';
 import { win32 } from './win32.js';
 
@@ -28,8 +27,7 @@ export function canApplyTaskbar(pid: number | undefined): boolean {
 export function applyTaskbar(slot: number, pid: number | undefined): number {
   const w = win32();
   if (!w || !pid) return 0;
-  // 업데이트 뒤 다시 연결하지 않은(옛 코드로 도는) CDPM은 아이콘을 건드리지 않는다: 새 코드로 도는 CDPM과 서로 덮어쓰지 않게
-  if (isOutdated()) return 0;
+  // 업데이트 뒤 다시 연결하지 않은(옛 코드로 도는) CDPM도 아이콘을 계속 붙인다 (아이콘 디자인은 더 바꾸지 않으므로 서로 덮어써도 같은 그림. 손을 떼면 그사이 뜬 창의 아이콘이 풀렸다)
   const iconPath = ensureIconFile(slot);
   const appId = appIdOf(slot);
   let applied = 0;

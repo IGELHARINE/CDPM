@@ -122,7 +122,7 @@ async function main(argv: string[]) {
       await (await import('./update-cmd.js')).updateCommand(rest);
       return;
     case 'engine':
-      // 창용 연결(relay)이 띄우는 엔진: 예전 MCP 서버 그대로 (사람이 직접 부를 일은 없다)
+      // 0.1.40으로 열린 창의 연결(relay)이 업데이트 뒤 띄우는 엔진: MCP 서버 그대로 (그 창들이 끊기지 않게 남겨 둔다)
       await (await import('./index.js')).startDirectServer();
       return;
     case 'serve': {
