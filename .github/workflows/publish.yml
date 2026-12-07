@@ -45,9 +45,9 @@ jobs:
       - name: MCP 레지스트리
         run: |
           curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz | tar xz -C "$RUNNER_TEMP" mcp-publisher
-          "$RUNNER_TEMP/mcp-publisher" login github-oidc
           for i in $(seq 1 20); do
-            "$RUNNER_TEMP/mcp-publisher" publish && exit 0
+            # 로그인 증명은 몇 분 지나면 끝나므로 매번 다시 로그인한다
+            "$RUNNER_TEMP/mcp-publisher" login github-oidc && "$RUNNER_TEMP/mcp-publisher" publish && exit 0
             sleep 30
           done
           exit 1

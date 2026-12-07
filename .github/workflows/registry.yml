@@ -1,0 +1,20 @@
+# MCP 레지스트리에만 다시 올린다 (npm 배포는 됐는데 레지스트리 등록만 실패했을 때). Actions 화면이나 `gh workflow run registry.yml`로 직접 돌린다.
+name: registry
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  id-token: write   # MCP 레지스트리에 이 저장소임을 증명한다
+jobs:
+  registry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: MCP 레지스트리
+        run: |
+          curl -fsSL https://github.com/modelcontextprotocol/registry/releases/latest/download/mcp-publisher_linux_amd64.tar.gz | tar xz -C "$RUNNER_TEMP" mcp-publisher
+          for i in $(seq 1 5); do
+            "$RUNNER_TEMP/mcp-publisher" login github-oidc && "$RUNNER_TEMP/mcp-publisher" publish && exit 0
+            sleep 30
+          done
+          exit 1
