@@ -36,6 +36,7 @@ export const CDPM_RULES = `${START}
 - Waits that may take minutes (bulk collection/processing, waiting for user login, etc.) are not done by the main agent: hand them to a background subagent (run_in_background: true), tell the user the current status right away and keep talking. While the main agent blocks on browser_wait or a long foreground shell command, it can't answer the user.
 - Keep waiting minimal. When subagents collaborate (e.g. exchanging emails), each notifies the other with slot_send as soon as its part is done and waits with slot_inbox wait (no repeated screen refreshes). Never instruct subagents to use long fixed waits.
 - When you need the screen, add read to the action tool to get it in one call (text for content, snapshot when you need things to click, changes to see only what changed).
+- Never tell the user something is absent (no error message, nothing changed, not logged in) based only on one read right after an action. When a submit/login/search seems to have done nothing, take a screenshot to check first; if still unsure, say you could not confirm it.
 ${END}`;
 
 export function claudeMdPath(): string {

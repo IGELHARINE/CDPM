@@ -3,7 +3,7 @@ import path from 'node:path';
 import { probe, type VersionInfo } from '../cdp/targets.js';
 import { CdpmError } from '../errors.js';
 import { spawnOrphan } from '../orphan.js';
-import { paths, readConfig } from '../paths.js';
+import { paths, readConfig, type CdpmConfig } from '../paths.js';
 import { colorOf, hexToRgb, portOf } from '../slots.js';
 import { pidAlive, sleep } from '../util.js';
 import { browserSpec, findBrowser } from './finder.js';
@@ -69,6 +69,50 @@ export function clearForeignTheme(profileDir: string): boolean {
   }
 }
 
+/** JSON 파일을 읽어 고치고 그대로 바꿔 쓴다 (edit가 false를 돌려주면 쓰지 않음). 파일이 없으면 create일 때만 {}에서 시작 */
+function editJson(file: string, create: boolean, edit: (o: Record<string, any>) => boolean): void {
+  let o: Record<string, any>;
+  try { o = JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) {
+    if (!create || (e as NodeJS.ErrnoException).code !== 'ENOENT') return;
+    o = {};
+  }
+  if (!edit(o)) return;
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  const tmp = `${file}.cdpm-tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(o));
+  fs.renameSync(tmp, file);
+}
+
+/**
+ * 켜기 직전(Chrome이 꺼져 있을 때) 프로필 설정을 슬롯에 맞춘다. 모두 Chrome 화면(UI) 설정이라 페이지는 알 수 없다.
+ * - "이 페이지를 번역할까요?" 제안 끄기 (외국 사이트에서 떠서 화면을 가리고 클릭이 빗나감). config translate: true로 둠
+ * - 사용자가 정한 다운로드 폴더 (`cdpm downloads N <폴더>`, 묻지 않고 거기에 저장). 실행 중인 Chrome은 이 값을 밖에서 못 바꿔서 켤 때 넣는다
+ * 실패하면 그대로 둔다 (슬롯은 켜져야 한다).
+ */
+export function tuneProfile(profileDir: string, slot: number, config: CdpmConfig = readConfig()): void {
+  const dir = config.downloadDirs?.[String(slot)];
+  try {
+    editJson(path.join(profileDir, 'Default', 'Preferences'), true, (p) => {
+      let changed = false;
+      const put = (obj: Record<string, any>, key: string, v: unknown) => { if (obj[key] !== v) { obj[key] = v; changed = true; } };
+      if (config.translate !== true) put((p.translate ??= {}), 'enabled', false);
+      if (dir) {
+        put((p.download ??= {}), 'default_directory', dir);
+        put(p.download, 'directory_upgrade', true);
+        // 폴더를 정했으면 묻지 않고 거기에 저장한다 (브레이브는 기본이 "매번 묻기"라, 창 없는 슬롯에서는 저장 창을 누를 수 없어 멈춘다)
+        put(p.download, 'prompt_for_download', false);
+        put((p.savefile ??= {}), 'default_directory', dir);
+      } else if (dir === '') {
+        // 기본 폴더로 되돌리기: CDPM이 넣은 값을 지운다 (Chrome이 시스템 다운로드 폴더를 쓴다)
+        if (p.download?.default_directory !== undefined) { delete p.download.default_directory; changed = true; }
+        if (p.savefile?.default_directory !== undefined) { delete p.savefile.default_directory; changed = true; }
+        if (p.download?.prompt_for_download !== undefined) { delete p.download.prompt_for_download; changed = true; }
+      }
+      return changed;
+    });
+  } catch { /* 못 고치면 그대로 켠다 */ }
+}
+
 export interface Launched {
   pid: number | undefined;
   version: VersionInfo;
@@ -92,6 +136,7 @@ export async function launchChrome(slot: number, opts: LaunchOptions = {}): Prom
   const name = browserSpec(opts.browser).label;
   fs.mkdirSync(profile, { recursive: true });
   if (!opts.headless && readConfig().slotTheme !== false) clearForeignTheme(profile);
+  tuneProfile(profile, slot);
   const extra = opts.proxy ? await proxyArgs(slot, opts.proxy) : [];
   const launched = await startAndWait(slot, chrome, [...chromeArgs(slot, opts), ...extra, opts.url || 'about:blank'], name, profile);
   return { ...launched, profile };

@@ -61,7 +61,8 @@ export function downloadStartedSince(slot: number, since: number): boolean {
  * 슬롯 Chrome이 파일을 저장하는 폴더. 사용자가 Chrome 설정에서 바꿨으면 그 폴더, 아니면 OS의 다운로드 폴더.
  * "받을 때마다 위치 묻기"가 켜져 있으면 알 수 없다 (undefined).
  */
-function downloadDir(slot: number): string | undefined {
+/** 이 슬롯 Chrome이 파일을 저장하는 폴더 (매번 묻게 해 두었으면 undefined) */
+export function downloadDir(slot: number): string | undefined {
   const fallback = path.join(os.homedir(), 'Downloads');
   try {
     const prefs = JSON.parse(fs.readFileSync(path.join(paths.profile(slot, readRegistry().slots[String(slot)]?.browser), 'Default', 'Preferences'), 'utf8')) as { download?: { default_directory?: string; prompt_for_download?: boolean } };

@@ -41,6 +41,17 @@ export interface CdpmConfig {
   sync?: boolean;
   /** false면 새 CDPM 버전 확인(하루 한 번, npm에서 버전 번호만)을 하지 않는다 (기본: 확인) */
   updateCheck?: boolean;
+  /** true면 Chrome의 "이 페이지를 번역할까요?" 제안을 그대로 둔다 (기본: 끔) */
+  translate?: boolean;
+  /** 슬롯별 다운로드 폴더 (`cdpm downloads 3 <폴더>`). 빈 문자열은 "기본 폴더로 되돌리기 대기" */
+  downloadDirs?: Record<string, string>;
+}
+
+export function writeConfig(c: CdpmConfig): void {
+  fs.mkdirSync(path.dirname(paths.config()), { recursive: true });
+  const tmp = `${paths.config()}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(c, null, 2) + '\n');
+  fs.renameSync(tmp, paths.config());
 }
 
 export function readConfig(): CdpmConfig {

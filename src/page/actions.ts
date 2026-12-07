@@ -6,7 +6,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { CdpTimeoutError } from '../cdp/client.js';
-import { downloadStartedSince } from '../cdp/downloads.js';
+import { downloadDir, downloadStartedSince } from '../cdp/downloads.js';
 import { wildcard, type NetEntry } from '../cdp/network.js';
 import { listPrintPreviews } from '../cdp/targets.js';
 import { pageSession, type PageSession, type RefTarget } from '../cdp/sessions.js';
@@ -748,6 +748,9 @@ async function settleAfter(s: PageSession, action: () => Promise<void>): Promise
   let started = false;
   let committed = false;
   let wake: () => void = () => {};
+  const asked = new Set<string>();
+  let netAt = 0;
+  let pendingNote = '';
   const offs = [
     s.conn.on('Page.frameStartedNavigating', (p) => {
       // 같은 문서 안 이동(해시·history.pushState·SPA의 history.back)은 새 문서를 기다릴 일이 아니다 (기다리면 30초 '로딩 중'이 된다)
@@ -761,6 +764,11 @@ async function settleAfter(s: PageSession, action: () => Promise<void>): Promise
     s.conn.on('Page.frameNavigated', (p) => {
       if (!p.frame.parentId) { started = committed = true; wake(); }
     }),
+    // 이동 없이 서버에 묻는 동작(로그인 버튼·검색·저장 등): 페이지가 보낸 요청의 답이 와서 결과(오류 문구 등)가 그려지기 전에
+    // 읽으면 "아무 변화 없음"으로 보인다 (실측: 네이버 로그인 만료 문구를 놓침). 그 요청들을 모아 끝나기를 기다린다.
+    s.conn.on('Network.requestWillBeSent', (p) => { if (p.type === 'XHR' || p.type === 'Fetch') asked.add(p.requestId); }),
+    s.conn.on('Network.loadingFinished', () => { netAt = Date.now(); }),
+    s.conn.on('Network.loadingFailed', () => { netAt = Date.now(); }),
   ];
   try {
     await action();
@@ -770,14 +778,33 @@ async function settleAfter(s: PageSession, action: () => Promise<void>): Promise
       await s.evaluate('0', { timeoutMs: 10_000 }).catch(() => undefined);
       await s.send('Page.getNavigationHistory', {}, 10_000).catch(() => undefined);
     }
+    // 동작이 요청을 보냈으면 답이 다 오고 화면이 그려질 틈(300ms)까지 기다린다. 그사이 이동이 시작되면(답을 받고 폼 제출 등)
+    // 아래에서 로딩을 기다린다. 계속 묻는 페이지(폴링)도 있으니 5초까지만. 요청이 없던 동작은 예전처럼 바로 돌아온다.
+    if (!started && asked.size) {
+      const t0 = Date.now();
+      for (;;) {
+        if (started || s.dialog) break;
+        stopIfPaused(s);
+        const open = [...asked].filter((id) => s.network.inflight.has(id));
+        if (!open.length && Date.now() - Math.max(t0, netAt) >= 300) break;
+        if (Date.now() - t0 >= SETTLE_REQUEST_MS) {
+          if (open.length) pendingNote = `\n(${open.length} request(s) the page sent after this action were still pending after ${SETTLE_REQUEST_MS / 1000}s, so its result (e.g. an error message) may not be on screen yet. Check again (read: "changes", or a screenshot) before saying nothing happened.)`;
+          break;
+        }
+        await sleep(50);
+      }
+    }
   } finally {
     offs.forEach((off) => off());
   }
   void wake;
-  if (!started) return '';
+  if (!started) return pendingNote;
   const state = await waitLoad(s, !committed);
   return `\n(navigated: ${LOAD_NOTE[state]})`;
 }
+
+/** 동작 뒤 페이지가 보낸 요청의 답을 기다리는 최대 시간 */
+const SETTLE_REQUEST_MS = 5000;
 
 /**
  * 새 문서가 들어오고(needCommit) 로딩이 끝날 때까지. 시간이 아니라 신호로 판단한다.
@@ -2299,5 +2326,6 @@ export function downloadNote(s: PageSession): string {
   const d = s.lastDownload;
   if (!d || Date.now() - d.at > 10_000) return '';
   s.lastDownload = undefined;
-  return `\n[warning] Download started: ${d.file} (${decodeUrl(d.url).slice(0, 80)}) — saved to the user's Downloads folder. Use browser_download_wait to get the path when done.`;
+  const dir = downloadDir(s.slot);
+  return `\n[warning] Download started: ${d.file} (${decodeUrl(d.url).slice(0, 80)}) — ${dir ? `saved to this slot's download folder (${dir})` : 'Chrome asks the user where to save it'}. Use browser_download_wait to get the path when done.`;
 }

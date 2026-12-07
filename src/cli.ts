@@ -4,7 +4,7 @@
 // cdpm close 3 | --all, cdpm purge 3, cdpm status, cdpm statusline, cdpm statusline-setup
 import fs from 'node:fs';
 import { CdpmError } from './errors.js';
-import { paths } from './paths.js';
+import { paths, readConfig, writeConfig } from './paths.js';
 import { assertSlot, MAX_SLOT, PORT_BASE, portOf } from './slots.js';
 import { pidAlive, sleep } from './util.js';
 import { VERSION } from './version.js';
@@ -42,6 +42,7 @@ const HELP = `cdpm ${VERSION} - CDP Manager
   cdpm pause <슬롯...>      슬롯 멈추기: 에이전트의 조작을 바로 모두 막음 (--all: 떠 있는 모든 슬롯)
   cdpm resume <슬롯...>     다시 시작: 기다리던 에이전트를 바로 깨움 (--all: 멈춘 모든 슬롯)
   cdpm purge <슬롯>         꺼진 슬롯의 프로필(로그인 정보) 삭제
+  cdpm downloads <슬롯> <폴더>   그 슬롯의 다운로드 폴더 바꾸기 (다음에 켤 때부터. --reset: 기본 폴더로, 슬롯 없이: 목록)
   cdpm secret set <이름>    비밀 입력: 비밀번호 같은 값을 화면에 안 보이게 맡김 (--site 주소: 그 사이트에서만, --clipboard: 복사해 둔 값). Claude는 이름만 쓰고 값은 모름. list, rm <이름>
   cdpm status              슬롯 현황
   cdpm browser              설치된 브라우저 보기 (기본 Chrome. 다른 건 cdpm launch N --browser brave 처럼 슬롯별로)
@@ -237,6 +238,37 @@ async function main(argv: string[]) {
       if ((await probeSure(slot)).state === 'chrome') throw new CdpmError(`${slot}번 Chrome이 떠 있어요. 먼저 cdpm close ${slot}으로 종료하세요.`);
       for (const b of Object.keys((await import('./chrome/finder.js')).BROWSERS)) fs.rmSync(paths.profile(slot, b), { recursive: true, force: true });
       console.log(`${slot}번 프로필을 삭제했어요: ${paths.profile(slot)}`);
+      break;
+    }
+    case 'downloads': {
+      // 슬롯별 다운로드 폴더. 실행 중인 Chrome은 밖에서 이 설정을 못 바꿔서(설정 화면의 폴더 고르기 창으로만 바뀜) 다음에 켤 때 넣는다
+      const config = readConfig();
+      const dirs = { ...(config.downloadDirs ?? {}) };
+      const [slot] = slotsFrom(rest.slice(0, 1));
+      if (slot === undefined) {
+        const set = Object.entries(dirs).filter(([, d]) => d);
+        console.log(set.length ? set.map(([n, d]) => `${n}번: ${d}`).join('\n') : '슬롯별로 정한 다운로드 폴더가 없습니다 (모두 기본 다운로드 폴더).');
+        console.log('바꾸기: cdpm downloads <슬롯> <폴더>   되돌리기: cdpm downloads <슬롯> --reset');
+        break;
+      }
+      const arg = rest[1];
+      if (!arg) { console.log(`${slot}번 다운로드 폴더: ${dirs[String(slot)] || '기본 다운로드 폴더'}`); break; }
+      const os = await import('node:os');
+      const path = await import('node:path');
+      let note: string;
+      if (arg === '--reset') {
+        dirs[String(slot)] = '';
+        note = `${slot}번 다운로드 폴더를 기본 폴더로 되돌립니다.`;
+      } else {
+        const dir = path.resolve(arg.replace(/^~(?=$|[\\/])/, os.homedir()));
+        fs.mkdirSync(dir, { recursive: true });
+        dirs[String(slot)] = dir;
+        note = `${slot}번 다운로드 폴더: ${dir}`;
+      }
+      writeConfig({ ...config, downloadDirs: dirs });
+      const { probeSure } = await lazy.service();
+      const on = (await probeSure(slot)).state === 'chrome';
+      console.log(`${note}\n${on ? `${slot}번이 켜져 있어 다음에 켤 때부터 적용됩니다 (Chrome이 실행 중에는 이 설정을 밖에서 바꿀 수 없음). 바로 적용: cdpm close ${slot} 뒤 다시 켜기.` : '다음에 켤 때부터 적용됩니다.'}`);
       break;
     }
     case 'browser': {
