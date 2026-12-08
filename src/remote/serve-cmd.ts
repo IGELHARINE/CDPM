@@ -8,6 +8,7 @@
 // 기록은 CDPM 저장소의 serve.log에 남긴다 (2MB가 넘으면 serve.log.old로 넘기고 새로 쓴다).
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { CdpmError } from '../errors.js';
@@ -25,6 +26,9 @@ const logFile = () => path.join(cdpmHome(), 'serve.log');
 function readInfo(): ServeInfo | undefined {
   try {
     const info = JSON.parse(fs.readFileSync(infoFile(), 'utf8')) as ServeInfo;
+    // PC를 다시 켜면 서버는 꺼졌는데 같은 번호를 다른 프로세스가 쓸 수 있다. 부팅 전에 켠 기록이면 꺼진 것으로 본다
+    const bootAt = Date.now() - os.uptime() * 1000;
+    if (Date.parse(info.startedAt) < bootAt - 60_000) return undefined;
     return pidAlive(info.pid) ? info : undefined;
   } catch {
     return undefined;

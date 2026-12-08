@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { paths } from '../paths.js';
-import { nowIso, sleep } from '../util.js';
+import { nowIso } from '../util.js';
 import { readFileIfExists, withLock, writeFileAtomic } from './lock.js';
 import { readRegistry } from './store.js';
 
@@ -17,11 +17,27 @@ const MAX_LINES = 1000;
 const KEEP_LINES = 500;
 const FIRST_VISIT_BACKLOG = 20;
 
+/** 파일이 그대로면 다시 읽지 않는다 (기다리는 도중 자주 확인해도 파일 정보만 본다). 키: 파일 경로 */
+const cache = new Map<string, { sig: string; msgs: Message[] }>();
+
+function signature(file: string): string | undefined {
+  try {
+    const st = fs.statSync(file);
+    return `${st.ino}:${st.size}:${st.mtimeMs}`;
+  } catch {
+    return undefined;
+  }
+}
+
 /** forWrite: 고쳐 쓸 쪽이면 잠깐 못 읽었을 때 던진다 (빈 목록으로 여기면 seq가 1부터 다시 매겨짐). */
 function readAll(slot: number, forWrite = false): Message[] {
+  const file = paths.messages(slot);
+  const sig = signature(file);
+  const hit = sig !== undefined ? cache.get(file) : undefined;
+  if (hit && hit.sig === sig) return hit.msgs;
   let raw: string | undefined;
   try {
-    raw = readFileIfExists(paths.messages(slot));
+    raw = readFileIfExists(file);
   } catch (e) {
     if (forWrite) throw e;
   }
@@ -35,6 +51,8 @@ function readAll(slot: number, forWrite = false): Message[] {
       // 깨진 줄은 건너뜀
     }
   }
+  // 읽는 사이에 파일이 바뀌었을 수 있으니 읽기 전에 본 정보와 같을 때만 기억한다 (다르면 다음에 다시 읽음)
+  if (sig !== undefined && signature(file) === sig) cache.set(file, { sig, msgs: out });
   return out;
 }
 
@@ -109,13 +127,48 @@ export function hasUnread(slot: number, agent: string): boolean {
   return readAll(slot).some((m) => visibleTo(agent, m) && (cursor === undefined ? Date.parse(m.at) >= since : m.seq > cursor));
 }
 
-/** 안 읽은 메시지가 생길 때까지 최대 waitSec초 기다린다. */
+/** 메시지 파일이 바뀌면 깨운다. 감시를 못 하는 환경(일부 네트워크 폴더 등)이면 undefined → 짧은 간격으로 확인. */
+function watchMessages(slot: number, onChange: () => void): fs.FSWatcher | undefined {
+  const file = paths.messages(slot);
+  const name = path.basename(file);
+  try {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const w = fs.watch(path.dirname(file), { persistent: false }, (_ev, f) => {
+      if (!f || f.toString() === name) onChange();
+    });
+    w.on('error', () => undefined);
+    return w;
+  } catch {
+    return undefined;
+  }
+}
+
+/** 감시가 이벤트를 놓쳐도 이 간격 안에는 알아챈다 */
+const WATCH_FALLBACK_MS = 1000;
+/** 감시를 못 할 때 확인 간격 (예전 방식) */
+const POLL_MS = 100;
+
+/** 안 읽은 메시지가 생길 때까지 최대 waitSec초 기다린다. 메시지 파일이 바뀔 때만 다시 읽으므로 기다리는 동안 거의 일하지 않는다. */
 export async function waitUnread(slot: number, agent: string, waitSec: number): Promise<Message[]> {
   const deadline = Date.now() + waitSec * 1000;
-  for (;;) {
-    const got = await takeUnread(slot, agent);
-    if (got.length || Date.now() >= deadline) return got;
-    await sleep(100); // 메시지가 오면 0.1초 안에 알아챈다
+  let wake: (() => void) | undefined;
+  let changed = false;
+  const watcher = watchMessages(slot, () => { changed = true; wake?.(); });
+  try {
+    for (;;) {
+      changed = false;
+      const got = await takeUnread(slot, agent);
+      if (got.length || Date.now() >= deadline) return got;
+      if (changed) continue; // 읽는 사이에 바뀜
+      const ms = Math.min(watcher ? WATCH_FALLBACK_MS : POLL_MS, Math.max(0, deadline - Date.now()));
+      await new Promise<void>((resolve) => {
+        const t = setTimeout(resolve, ms);
+        wake = () => { clearTimeout(t); resolve(); };
+      });
+      wake = undefined;
+    }
+  } finally {
+    watcher?.close();
   }
 }
 

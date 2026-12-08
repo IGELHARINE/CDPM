@@ -129,6 +129,69 @@ describe('메시지', () => {
     const got = await waitUnread(3, 'B', 5);
     assert.deepEqual(got.map((m) => m.text), ['왔다']);
   });
+
+  it('wait: 메시지가 오면 바로 깨어남 (확인 간격 1초를 기다리지 않음)', async () => {
+    const { sendMessage, waitUnread, takeUnread } = await import('../../src/registry/messages.js');
+    await takeUnread(4, 'B');
+    for (const delay of [150, 600, 1300]) {
+      let sentAt = 0;
+      setTimeout(() => { sentAt = Date.now(); void sendMessage(4, 'A', `${delay}`, null); }, delay);
+      const got = await waitUnread(4, 'B', 10);
+      const lag = Date.now() - sentAt;
+      assert.deepEqual(got.map((m) => m.text), [`${delay}`]);
+      assert.ok(lag < 300, `${delay}ms 뒤 보낸 메시지를 ${lag}ms 늦게 받음`);
+    }
+  });
+
+  it('wait: 다른 프로세스가 보낸 메시지도 바로 받음', async () => {
+    const { waitUnread, takeUnread } = await import('../../src/registry/messages.js');
+    await takeUnread(5, 'B');
+    const msgUrl = new URL('../../src/registry/messages.js', import.meta.url).href;
+    const script = `const { sendMessage } = await import(${JSON.stringify(msgUrl)}); await new Promise((r) => setTimeout(r, 400)); await sendMessage(5, 'other', '밖에서', 'B'); console.log(Date.now());`;
+    const child = run(process.execPath, ['--input-type=module', '-e', script], { env: { ...process.env, CDPM_HOME: home } });
+    const got = await waitUnread(5, 'B', 10);
+    const gotAt = Date.now();
+    const sentAt = Number((await child).stdout.trim());
+    assert.deepEqual(got.map((m) => m.text), ['밖에서']);
+    assert.ok(gotAt - sentAt < 300, `${gotAt - sentAt}ms 늦게 받음`);
+  });
+
+  it('wait: 기다리는 동안 메시지 파일을 다시 읽지 않음', async () => {
+    const { takeUnread, waitUnread } = await import('../../src/registry/messages.js');
+    const { paths } = await import('../../src/paths.js');
+    const { sendMessage } = await import('../../src/registry/messages.js');
+    await sendMessage(6, 'A', '처음', null);
+    await takeUnread(6, 'B');
+    const file = paths.messages(6);
+    const orig = fs.readFileSync;
+    let reads = 0;
+    (fs as { readFileSync: unknown }).readFileSync = ((f: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      if (f === file) reads++;
+      return (orig as (...a: unknown[]) => unknown)(f, ...rest);
+    }) as typeof fs.readFileSync;
+    try {
+      const t0 = Date.now();
+      assert.deepEqual(await waitUnread(6, 'B', 2), []);
+      assert.ok(Date.now() - t0 >= 1900, '기다린 시간이 짧음');
+    } finally {
+      (fs as { readFileSync: unknown }).readFileSync = orig;
+    }
+    assert.equal(reads, 0, `2초 동안 메시지 파일을 ${reads}번 읽음`);
+  });
+
+  it('파일이 같은 크기로 통째로 바뀌어도 새 내용을 읽음', async () => {
+    const { takeUnread } = await import('../../src/registry/messages.js');
+    const { paths } = await import('../../src/paths.js');
+    const file = paths.messages(7);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const line = (seq: number, text: string) => JSON.stringify({ seq, at: new Date().toISOString(), from: 'A', to: null, text }) + '\n';
+    fs.writeFileSync(file, line(1, 'x'));
+    await takeUnread(7, 'B');
+    await takeUnread(7, 'B');
+    fs.writeFileSync(file + '.tmp', line(2, 'y'));
+    fs.renameSync(file + '.tmp', file);
+    assert.deepEqual((await takeUnread(7, 'B')).map((m) => m.text), ['y']);
+  });
 });
 
 describe('아이콘', () => {
