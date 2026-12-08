@@ -571,7 +571,7 @@ export function registerTools(server: McpServer) {
     order.forEach((t, i) => { const p = proxies?.[i] ?? proxy; if (p) proxyOf.set(t, parseProxy(p)); });
     for (const u of startUrl.values()) {
       const ext = act.externalScheme(u);
-      if (ext) throw new CdpmError(`Can't use a ${ext} URL (${u.slice(0, 80)}) as start URL (it would launch another program on the user's PC).`);
+      if (ext) throw new CdpmError(`Can't use a ${ext} URL (${u.slice(0, 80)}) as start URL: ${act.blockedReason(ext)}.`);
     }
     targets.sort((x, y) => x - y);
     // 모드를 사용자가 정하지 않았으면 꺼진 슬롯은 켜지 않는다 (이미 떠 있으면 그대로 붙는다).
@@ -727,7 +727,7 @@ export function registerTools(server: McpServer) {
     const browser = await browserConnection(slot);
     const target = url ? act.withScheme(url) : 'about:blank';
     const ext = act.externalScheme(target);
-    if (ext) throw new CdpmError(`Can't open a ${ext} URL (${target.slice(0, 80)}) (it would launch another program on the user's PC).`);
+    if (ext) throw new CdpmError(`Can't open a ${ext} URL (${target.slice(0, 80)}): ${act.blockedReason(ext)}.`);
     // background: 사용자가 보고 있는 탭을 바꾸지 않는다.
     const { targetId } = await browser.send<{ targetId: string }>('Target.createTarget', { url: target, background: true });
     markCreated(targetId, me);
@@ -1390,7 +1390,7 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
 - With multiple tabs, pass tab (number or ID "t7") to action tools. When several agents share a slot, open your own tab with browser_tab_new and use its ID. Background tabs can be read and operated as is.
 - Action tools (navigate, click, type, key, back, forward, reload, select, scroll, fill, hover, drag, upload, dialog) accept read, which appends the page after the action. If the next decision needs the page, use read instead of a separate read call: text for articles, snapshot when you need buttons/links to click, changes to see only what changed on the same page (shortest).
 - Never tell the user something is absent (no error message, nothing changed, not logged in) based only on one read right after an action. When a submit/login/search seems to have done nothing, take a screenshot to check first; if still unsure, say you could not confirm it.
-- Fill several inputs on one page (login, search filters, etc.) with one browser_fill. File attach: browser_upload (file input ref, or click the "attach" button first, then call without ref). Hover menus: browser_hover; drag/sliders: browser_drag; downloads: click the button, then browser_download_wait returns the saved file path.
+- Fill several inputs on one page (login, search filters, etc.) with one browser_fill. File attach: browser_upload (file input ref, or click the "attach" button first, then call without ref). Hover menus: browser_hover; drag/sliders: browser_drag; downloads: click the button, then browser_download_wait returns the saved file path. Chrome's toolbar download list is browser UI CDPM can't click; to open a download as a user would from it, open chrome://downloads (edge://downloads on Edge) in a tab and click the file there. Opening a downloaded file or 'Show in folder' launches a program on the user's PC: do it only when the user asked for it.
 - browser_snapshot returns only page 1 (top) of long pages. Don't page through: to find inputs/buttons use interactive=true or find="title|subject" (| for alternatives); for text content use browser_text. A summary you leave is visible to other agents in browser_status.
 - Keep waits minimal. Never use fixed waits (seconds).
 - Waits that may take minutes (bulk collection/processing, waiting for user login, etc.) are not done by main: hand them to a background subagent (run_in_background: true), then tell the user the status right away and keep the conversation going. While main waits in browser_wait or runs a long foreground shell command, it can't answer the user.

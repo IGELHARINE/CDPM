@@ -387,6 +387,9 @@ describe('0.1.13 고친 판정', () => {
     assert.equal(externalScheme('localhost:3000'), undefined);
     assert.equal(externalScheme('tel:119'), 'tel:');
     assert.equal(externalScheme('mailto:a@b.c'), 'mailto:');
+    // 브라우저 자체 화면: 다운로드 목록만 열어 주고 설정 등은 막는다
+    for (const u of ['chrome://downloads', 'chrome://downloads/', 'edge://downloads/all', 'brave://downloads?q=x']) assert.equal(externalScheme(u), undefined, u);
+    for (const [u, sc] of [['chrome://settings', 'chrome:'], ['chrome://downloadsx', 'chrome:'], ['edge://settings/passwords', 'edge:'], ['brave://flags', 'brave:']]) assert.equal(externalScheme(u), sc, u);
     assert.equal(withScheme('localhost:3000'), 'http://localhost:3000');
     assert.equal(withScheme('192.168.0.1:8080/admin'), 'http://192.168.0.1:8080/admin');
     assert.equal(withScheme('example.com:8443'), 'https://example.com:8443');

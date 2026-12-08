@@ -48,8 +48,21 @@ export function withScheme(rawUrl: string): string {
   return `${local ? 'http' : 'https'}://${url}`;
 }
 
+/** 브라우저 자체 화면 주소. 다운로드 목록만 열어 준다 (사람이 오른쪽 위 다운로드 목록에서 하는 일을 대신하는 페이지). 설정 등 나머지는 막는다. */
+const BROWSER_PAGE_SCHEMES = ['chrome:', 'edge:', 'brave:'];
+export function isDownloadsPage(url: string): boolean {
+  return /^(chrome|edge|brave):\/\/downloads(?:[/?#]|$)/i.test(url.trim());
+}
+
+/** externalScheme이 막은 이유 (오류 문구에 붙인다) */
+export function blockedReason(scheme: string): string {
+  return BROWSER_PAGE_SCHEMES.includes(scheme)
+    ? `browser pages (${scheme}//settings etc.) are off-limits; only the download list (chrome://downloads, edge://downloads on Edge) can be opened`
+    : 'it would launch another program on the user\'s PC, not the browser';
+}
+
 export function externalScheme(url: string): string | undefined {
-  if (isHostPort(url)) return undefined;
+  if (isHostPort(url) || isDownloadsPage(url)) return undefined;
   const m = /^([a-z][a-z0-9+.-]*):/i.exec(url.trim());
   if (!m) return undefined;
   const scheme = m[1].toLowerCase() + ':';
@@ -812,9 +825,10 @@ const SETTLE_REQUEST_MS = 5000;
  * - DOMContentLoaded 뒤 네트워크 활동(요청 시작·끝)이 0.5초 동안 없음 → 본문 완료
  * - 상한(기본 30초)에 닿으면 오류가 아니라 '아직 로딩 중'이라는 사실만 알린다.
  */
-async function waitLoad(s: PageSession, needCommit: boolean, maxMs = 30_000): Promise<LoadState> {
+async function waitLoad(s: PageSession, needCommit: boolean, maxMs = 30_000, since?: number): Promise<LoadState> {
   const until = Date.now() + maxMs;
-  const began = Date.now() - 2000; // 클릭 직후 시작된 다운로드도 잡도록 조금 앞부터
+  // 클릭 직후 시작된 다운로드도 잡도록 조금 앞부터. 주소 이동·새로고침은 그 요청 뒤에 시작된 것만 (직전에 받은 파일을 이 이동의 결과로 착각하지 않게)
+  const began = since ?? Date.now() - 2000;
   let loaded = false;
   let dcl = false;
   let lastActivity = Date.now();
@@ -1735,11 +1749,12 @@ async function humanScroll(s: PageSession, amount: number, human = true): Promis
 
 export async function navigate(s: PageSession, rawUrl: string): Promise<string> {
   await s.ensureNoDialog();
+  const t0 = Date.now();
   let url = withScheme(rawUrl);
   // charset 없는 data:text/html은 한글이 깨진다 → utf-8로 해석하게 한다
   if (/^data:text\/html,/i.test(url)) url = url.replace(/^data:text\/html,/i, 'data:text/html;charset=utf-8,');
   const ext = externalScheme(url);
-  if (ext) throw new CdpmError(`Not navigated: ${ext} URLs launch another program on the user's PC, not the browser.`);
+  if (ext) throw new CdpmError(`Not navigated (${ext} URL): ${blockedReason(ext)}.`);
   // 이전 문서의 'complete'를 새 문서로 착각하지 않도록, 새 문서가 들어오는 이벤트를 먼저 기다린다.
   const committed = s.conn.waitFor('Page.frameNavigated', (p) => !p.frame.parentId, 30_000);
   let r: { errorText?: string; loaderId?: string };
@@ -1758,8 +1773,20 @@ export async function navigate(s: PageSession, rawUrl: string): Promise<string> 
   }
   // loaderId가 없으면 같은 문서 안 이동(#해시)이라 새로 로딩하지 않는다.
   if (!r.loaderId) return `Navigated to ${decodeUrl(url)} (same-document)`;
-  const state = (await committed) ? await waitLoad(s, false) : 'timeout';
+  const state = (await committed) ? await waitLoad(s, false, undefined, t0) : 'timeout';
+  if (isDownloadsPage(url)) await waitDownloadList(s);
   return `Navigated to ${decodeUrl(url)}${state === 'complete' ? '' : `\n(${LOAD_NOTE[state]})`}`;
+}
+
+/** 다운로드 목록 페이지는 문서가 뜬 뒤 목록을 따로 채운다 → 항목이나 '없음' 안내가 보일 때까지 잠깐(최대 3초) 기다린다. */
+async function waitDownloadList(s: PageSession): Promise<void> {
+  const ready = `(() => { const r = document.querySelector('downloads-manager')?.shadowRoot; if (!r) return true;
+    const none = r.querySelector('#no-downloads'); return !!(r.querySelector('downloads-item') || (none && !none.hidden)); })()`;
+  const until = Date.now() + 3000;
+  while (Date.now() < until) {
+    if ((await s.evaluate<boolean>(ready, { timeoutMs: 1000 }).catch(() => undefined))?.value !== false) return;
+    await sleep(50);
+  }
 }
 
 export async function back(s: PageSession): Promise<string> {
@@ -1772,6 +1799,7 @@ export async function forward(s: PageSession): Promise<string> {
 
 async function history(s: PageSession, delta: -1 | 1): Promise<string> {
   await s.ensureNoDialog();
+  const t0 = Date.now();
   const word = delta < 0 ? 'back' : 'forward';
   const h = await send<{ currentIndex: number; entries: { id: number; url: string }[] }>(s, 'Page.getNavigationHistory');
   const entry = h.entries[h.currentIndex + delta];
@@ -1793,7 +1821,7 @@ async function history(s: PageSession, delta: -1 | 1): Promise<string> {
     await sleep(100);
     return `Went ${word}: ${decodeUrl(entry.url)} (same-document)`;
   }
-  const state = nav ? await waitLoad(s, false) : 'timeout';
+  const state = nav ? await waitLoad(s, false, undefined, t0) : 'timeout';
   return `Went ${word}: ${decodeUrl(entry.url)}${state === 'complete' ? '' : `
 (${LOAD_NOTE[state]})`}`;
 }
@@ -1801,10 +1829,11 @@ async function history(s: PageSession, delta: -1 | 1): Promise<string> {
 /** 지금 페이지를 다시 불러온다 (진짜 새로고침, 주소로 다시 이동하는 것과 달리 Chrome의 새로고침 그대로). */
 export async function reload(s: PageSession, ignoreCache = false): Promise<string> {
   await s.ensureNoDialog();
+  const t0 = Date.now();
   const committed = s.conn.waitFor('Page.frameNavigated', (p) => !p.frame.parentId, 30_000);
   await send(s, 'Page.reload', { ignoreCache });
   const nav = await committed;
-  const state = nav ? await waitLoad(s, false) : 'timeout';
+  const state = nav ? await waitLoad(s, false, undefined, t0) : 'timeout';
   return `Reloaded${ignoreCache ? ' (cache bypassed)' : ''}${state === 'complete' ? '' : `
 (${LOAD_NOTE[state]})`}${downloadNote(s)}`;
 }
