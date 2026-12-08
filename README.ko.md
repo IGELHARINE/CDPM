@@ -273,7 +273,7 @@ MCP 서버가 처음 켜질 때 한 번, 따로 설정하지 않아도 다음을
 | `browser_status` | 떠 있는 슬롯, 탭, 연 사람, 마지막 행동, 요약, 알림창 |
 | `browser_launch` | 슬롯 켜기 (사용자가 켜 달라고 할 때만). `slot` 생략 시 비어 있는 가장 작은 번호. 여러 개는 `slots`(번호 목록)나 `count`(개수)로 한 번에 작은 번호부터 켭니다. `url`(모두 같은 주소)이나 `urls`(슬롯마다)로 켜자마자 시작 페이지를 엽니다. `browser`로 다른 크로미움 브라우저를 고릅니다 (사용자가 말했을 때만). 창 모드(보임)·헤드리스(안 보임)는 사용자가 정합니다: 말하지 않았으면 Claude가 먼저 물어봅니다 (`headless` 없이 부르면 꺼진 슬롯은 켜지 않음). `headless: true`면 `--headless`만 추가. `proxy`/`proxies`는 사용자가 프록시를 써 달라고 할 때만 넣습니다: `주소:포트`, `http://아이디:비번@주소:포트`, `socks5://...`, `주소:포트:아이디:비번`. 넣지 않으면 프록시 관련 인자는 하나도 붙지 않습니다. 아이디·비밀번호가 있는 프록시는 그 슬롯 전용 중계 프로그램이 인증을 붙여 주고, 그 Chrome이 꺼지면 같이 꺼집니다 |
 | `browser_close` | 정상 종료 (프로필 유지) |
-| `browser_tabs` / `browser_tab_new` / `browser_tab_close` / `browser_tab_select` | 탭 목록 / 새 탭(뒤에서 열림, ID 반환) / 닫기 / 앞으로 가져오기(사용자가 원할 때만) |
+| `browser_tabs` / `browser_tab_new` / `browser_tab_close` / `browser_tab_select` | 탭 목록 / 새 탭(뒤에서 열림, `front`면 앞에 열림, ID 반환) / 닫기 / 앞으로 가져오기(사용자가 보여 달라고 한 결과 탭 등) |
 | `browser_snapshot` | 접근성 트리 텍스트 + `[e12]` ref. `page` / `find` / `ref` |
 | `browser_text` | 본문 글자 (main/article 우선, `ref`로 요소만, `page`로 이어보기) |
 | `browser_screenshot` | 보이는 화면 PNG (뒤 탭도). 전체 페이지 캡처는 없음. 그림 px를 CSS px로 바꾸는 배율을 알려 줌 (`browser_click`의 `x`/`y`용) |

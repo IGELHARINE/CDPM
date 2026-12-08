@@ -717,9 +717,12 @@ export function registerTools(server: McpServer) {
 
   server.registerTool('browser_tab_new', {
     title: 'New tab',
-    description: 'Opens a new tab in the slot and returns its ID. When agents share a slot, open your own tab and work only by its ID to avoid mixing.',
-    inputSchema: { slot: slotArg, agent: agentArg, url: z.string().optional().describe('URL to open (omit for blank tab)'), summary: summaryArg },
-  }, async ({ slot, agent, url, summary }) => guard(async () => {
+    description: 'Opens a new tab in the slot and returns its ID. It opens behind the current tab unless front: true. When agents share a slot, open your own tab and work only by its ID to avoid mixing.',
+    inputSchema: {
+      slot: slotArg, agent: agentArg, url: z.string().optional().describe('URL to open (omit for blank tab)'), summary: summaryArg,
+      front: z.boolean().optional().describe('true: open it in front of the window, when the user asked to see this page ("2번에 X 띄워", "보여줘", "show me X"). Default: behind the current tab'),
+    },
+  }, async ({ slot, agent, url, summary, front }) => guard(async () => {
     const me = agent ?? DEFAULT_AGENT;
     const paused = pausedRefusal(slot);
     if (paused) return textResult(paused, true);
@@ -728,15 +731,16 @@ export function registerTools(server: McpServer) {
     const target = url ? act.withScheme(url) : 'about:blank';
     const ext = act.externalScheme(target);
     if (ext) throw new CdpmError(`Can't open a ${ext} URL (${target.slice(0, 80)}): ${act.blockedReason(ext)}.`);
-    // background: 사용자가 보고 있는 탭을 바꾸지 않는다.
-    const { targetId } = await browser.send<{ targetId: string }>('Target.createTarget', { url: target, background: true });
+    // 기본은 뒤에서 연다 (사용자가 보고 있는 탭을 바꾸지 않는다). 사용자가 보여 달라고 한 페이지면 front로 앞에 연다
+    const { targetId } = await browser.send<{ targetId: string }>('Target.createTarget', { url: target, background: !front });
+    if (front) forgetSlotVisibility(slot);
     markCreated(targetId, me);
     lastTabOf.set(`${slot}:${me}`, targetId);
     await syncTabs(slot);
     await recordAction(slot, targetId, me, 'open tab', summary);
     const tabs = await syncTabs(slot);
     const tab = tabs.find((t) => t.targetId === targetId);
-    return compose(await header(slot, me, tabs, { executed: targetId }), { text: `Opened new tab: ${tab ? `tab ${tab.no} [${tab.id}]` : targetId}${url ? ` → ${target} (may still be loading)` : ''}` });
+    return compose(await header(slot, me, tabs, { executed: targetId }), { text: `Opened new tab${front ? ' in front' : ''}: ${tab ? `tab ${tab.no} [${tab.id}]` : targetId}${url ? ` → ${target} (may still be loading)` : ''}` });
   }));
 
   server.registerTool('browser_tab_close', {
@@ -761,7 +765,7 @@ export function registerTools(server: McpServer) {
 
   server.registerTool('browser_tab_select', {
     title: 'Bring tab to front',
-    description: 'Brings a tab to the front of its Chrome window. Changes what the user sees, so use only when the user wants it. (Background tabs can be read, operated and captured; no need to bring them forward to work.)',
+    description: 'Brings a tab to the front of its Chrome window. Changes what the user sees, so use it only when the user wants to see that tab: e.g. as the last step after the user asked to show/open something in the slot ("2번에 X 띄워", "보여줘", "show me"), so the finished result is in front. (Background tabs can be read, operated and captured; no need to bring them forward to work.)',
     inputSchema: { slot: slotArg, agent: agentArg, tab: z.union([z.string(), z.number()]).describe('Tab to bring forward: number or ID') },
   }, async (args) => onTab(args, 'action', 'select tab', async (s, tab) => {
     const browser = await browserConnection(s.slot);
@@ -1398,7 +1402,7 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
 - Never let the user's turn pass unnoticed. A subagent that runs into a step only the user can do (an unexpected CAPTCHA, login or verification) stops and returns \`NEEDS USER: slot N, tab K [tX]: what to do\` instead of waiting silently. Main then tells the user at once in one plain line and, in the same turn, messages that subagent (SendMessage) to wait for it and continue. A [user needed] header line means the same: tell the user now if you haven't.
 - When working with other agents (e.g. emailing each other), signal in real time: as soon as your part is done, slot_send(slot=their slot, to=their name) something like "sent"; when waiting for them, don't reload the page repeatedly, use slot_inbox(slot=your slot, wait=120-600) (returns as soon as a message arrives). On a signal, check the page and act right away.
 - Other slots' pages can be viewed anytime with view tools (browser_snapshot, browser_text, browser_screenshot); only that slot's owner operates it.
-- Never change window size/position or viewport. Use browser_tab_select (changes the tab the user sees) only when the user wants it.
+- Never change window size/position or viewport. Don't change the tab the user sees while working, with one exception: when the user asked to show or open something in a slot ("2번에 X 띄워", "보여줘", "show me X on 2"), leave the finished result in front: open it with browser_tab_new front: true, or bring its tab forward with browser_tab_select as the last step once it is ready, so the user sees it without hunting through tabs. Otherwise use browser_tab_select only when the user wants it.
 - "Pause N" → slot_pause; "resume" → slot_resume. Actions on a paused slot are refused: its agent must not operate it and waits with slot_inbox(wait=600); on the resume message it re-reads with browser_snapshot and continues (never resumes on its own).
 - When a dialog (alert/confirm/prompt/beforeunload) appears, judge from its content and accept/dismiss it yourself with browser_dialog. Ask the user only when it confirms an irreversible action they didn't request (payment, deletion, etc.).
 - If a page opens Chrome's print dialog, the header warns; CDPM does not close it (that tab is frozen until a person does). Tell the user it is open and on which slot and tab, and wait. For a PDF use browser_pdf.

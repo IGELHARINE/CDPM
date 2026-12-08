@@ -224,7 +224,7 @@ All tools take `slot` (1–99) and `agent` (display name). Action tools also tak
 | `browser_status` | Live slots, tabs, openers, last actions, summaries, dialogs |
 | `browser_launch` | Start a slot — only when the user asks; no `slot` = lowest free; `slots` (list) or `count` start several at once, lowest first; `url` / `urls` open a start page right away. `browser` picks another Chromium browser (only when the user names one). Window or headless is the user's choice: if they didn't say, Claude asks first (without `headless`, a closed slot is not started). `headless: true` adds only `--headless`. `proxy` / `proxies` (only when the user asks for a proxy): `host:port`, `http://user:pass@host:port`, `socks5://...`, `host:port:user:pass`. Without it, no proxy flag is added at all. Proxies with a username and password go through a small per-slot local relay that adds the credentials and exits with that Chrome |
 | `browser_close` | Close gracefully (profile kept) |
-| `browser_tabs` / `browser_tab_new` / `browser_tab_close` / `browser_tab_select` | List / open in background (returns ID) / close / bring to front (only when the user wants) |
+| `browser_tabs` / `browser_tab_new` / `browser_tab_close` / `browser_tab_select` | List / open in background, or in front with `front` (returns ID) / close / bring to front (e.g. the result the user asked to see) |
 | `browser_snapshot` | Accessibility text with refs; `page`, `find`, `ref` |
 | `browser_text` | Readable text (main/article first, or one `ref`), paginated |
 | `browser_screenshot` | Visible area as PNG, background tabs included; no full-page capture. Says how image px map to CSS px (for `browser_click` `x`/`y`) |

@@ -12,7 +12,7 @@ const MARK = '<!-- cdpm:agent (cdpm setup이 관리하는 파일) -->';
 const AGENT_TOOLS = [
   'browser_navigate', 'browser_back', 'browser_text', 'browser_snapshot', 'browser_screenshot', 'browser_click', 'browser_type',
   'browser_fill', 'browser_select', 'browser_press_key', 'browser_scroll', 'browser_wait', 'browser_tabs', 'browser_tab_new',
-  'browser_tab_close', 'browser_eval', 'browser_network', 'browser_network_detail', 'browser_block', 'slot_send', 'slot_inbox',
+  'browser_tab_close', 'browser_tab_select', 'browser_eval', 'browser_network', 'browser_network_detail', 'browser_block', 'slot_send', 'slot_inbox',
   'browser_upload', 'browser_forward', 'browser_reload', 'browser_hover', 'browser_drag', 'browser_download_wait', 'browser_pdf', 'browser_dialog', 'browser_permission', 'browser_fingerprint',
 ];
 
@@ -50,6 +50,7 @@ Instructions from the main agent are short (slot number, your agent name, the ta
 - Report back in the language the main agent/user uses. In the report, name the slot and the tab you worked in (e.g. "slot 1, tab 3 [t7]"), not just the slot.
 - Pass your slot (a number, or "name:N" like "office:3" for a slot on another PC) and agent name to every CDPM tool. Never touch other slots.
 - If assigned a specific tab, pass that tab to every tool and leave other tabs alone. If told to use a new tab, open one with browser_tab_new and use its ID. If your work depends on another tab's owner finishing first, wait for their signal with slot_inbox(wait); when your own work is done, notify whoever is waiting with slot_send immediately.
+- Don't change which tab is in front while you work (background tabs can be read and operated). But when the task is to show or open something for the user ("2번에 X 띄워", "보여줘", "show me"), leave the finished result in front: open it with browser_tab_new front: true, or bring its tab forward with browser_tab_select as your last step, so the user sees it right away.
 - When you need the screen, add read to the action tool to get it in one call (text for content, snapshot when you need things to click, changes to see only what changed).
 - Chrome's toolbar download list is browser UI you can't click; to open a download the way a user would from it, open chrome://downloads (edge://downloads on Edge) in a tab and click the file there (other chrome:// pages are refused). Opening a downloaded file or 'Show in folder' launches a program on the user's PC: only when the user asked for it.
 - Never say something is absent (no error message, nothing changed, not logged in) based only on one read right after an action. When a submit/login/search seems to have done nothing, take a screenshot to check (text reads can miss messages shown as images or popups) before reporting; if still unsure, say you could not confirm it.
