@@ -901,16 +901,51 @@ async function childFramesBySrc(parent: Frame): Promise<Frame[]> {
   return out;
 }
 
-async function xFirstLine(e: Frame): Promise<string> {
-  return ev<string>(e, `(async () => {
+/**
+ * 편집기 1번 줄. 화면 맨 위 줄을 1번 줄로 보면 안 된다: 창이 좁아 긴 코드가 접히고, 붙여넣은 뒤에는 아래로 스크롤돼 있어
+ * 가운데 줄("Workbook) {")을 읽고 우리 스크립트를 사용자 스크립트로 착각했다 (실측). 줄 번호 "1" 과 같은 높이의 줄을 읽고, 안 보이면 맨 위로 올린다
+ */
+async function xFirstLine(c: SheetCtx, e: Frame): Promise<string> {
+  const read = () => ev<string | null>(e, `(() => {
+    const n = [...document.querySelectorAll('.monaco-editor .margin-view-overlays .line-numbers')].find((x) => x.textContent.trim() === '1');
+    if (!n) return null;
+    let row = n; while (row && row.parentElement && !row.parentElement.classList.contains('margin-view-overlays')) row = row.parentElement;
+    const top = row && row.style.top;
+    const v = top && [...document.querySelectorAll('.monaco-editor .view-lines .view-line')].find((l) => l.style.top === top);
+    return v ? v.textContent.replace(/\u00a0/g, ' ').trim() : null;
+  })()`);
+  let t = await read();
+  if (t !== null) return t;
+  // 1번 줄이 안 그려져 있다(아래로 스크롤됨). 뒤 탭에서는 화면 그리기가 멈춰 있어 스크롤해도 줄이 다시 그려지지 않는다 (실측: 가짜·진짜 휠, Ctrl+Home 모두 화면은 그대로).
+  // 대신 커서를 1번 줄에 두면 편집기의 입력칸(textarea)이 1번 줄부터 담는다 → 그 첫 줄을 읽는다. 먼저 편집기 코드 줄을 진짜로 한 번 누른다 (편집기가 포커스를 갖게)
+  // 누를 점이 정말 코드 줄 위인지 확인한다 (위쪽 고정 줄·아래 출력 창 같은 덮개를 피해서)
+  const at = await ev<{ x: number; y: number } | null>(e, `(() => {
+    for (const l of [...document.querySelectorAll('.monaco-editor .view-lines .view-line')].sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)) {
+      const b = l.getBoundingClientRect();
+      if (!b.height || b.top < 0 || b.bottom > innerHeight) continue;
+      const x = b.left + Math.min(40, b.width / 2), y = b.top + b.height / 2;
+      const hit = document.elementFromPoint(x, y);
+      if (hit && hit.closest('.view-lines')) return { x, y };
+    }
+    return null;
+  })()`);
+  if (!at) return '';
+  const r = await act.clickAt(c.s, 'cdpm-sheet', undefined, Math.round(at.x + e.ox), Math.round(at.y + e.oy));
+  trace.push(`Script editor (to read line 1) ${r.slice(0, 60)}`);
+  // 진짜 키는 보내지 않는다: 실행 직후 엑셀이 포커스를 칸으로 가져가 Ctrl+Home 이 칸 선택을 A1 로 옮길 수 있다.
+  // 편집기 입력칸에 직접 Ctrl+Home 을 보낸다 (전체 선택·붙여넣기와 같은 방식: 편집기가 받는다)
+  await ev(e, `(() => {
     const ta = document.querySelector('.monaco-editor textarea');
+    if (!ta) return;
     ta.focus();
     const mac = /Mac/.test(navigator.platform);
-    ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', code: 'Home', keyCode: 36, which: 36, ctrlKey: !mac, metaKey: mac, bubbles: true, cancelable: true }));
-    await new Promise((r) => setTimeout(r, 300));
-    const lines = [...document.querySelectorAll('.view-line')].sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top));
-    return lines.length ? lines[0].textContent.replace(/\\u00a0/g, ' ').trim() : '';
+    ta.dispatchEvent(new KeyboardEvent('keydown', mac ? { key: 'ArrowUp', code: 'ArrowUp', keyCode: 38, which: 38, metaKey: true, bubbles: true, cancelable: true } : { key: 'Home', code: 'Home', keyCode: 36, which: 36, ctrlKey: true, bubbles: true, cancelable: true }));
   })()`);
+  const lineFromTa = () => ev<string | null>(e, `(() => { const ta = document.querySelector('.monaco-editor textarea'); return ta && ta.selectionStart === 0 && ta.value ? ta.value.split('\\n')[0].replace(/\\u00a0/g, ' ').trim() : null; })()`);
+  // 뒤 탭은 타이머가 1초에 한 번꼴로 느려져 입력칸이 늦게 바뀐다 → 커서가 맨 앞(0)에 올 때까지 기다린다
+  const got = await waitFor(() => lineFromTa().then((v) => v ?? undefined), 4000, 300);
+  if (got === undefined) trace.push(`line 1 not read (focus ${await ev<string>(e, `(document.activeElement && document.activeElement.tagName) || '-'`).catch(() => '?')})`);
+  return got ?? '';
 }
 
 /** CDPM 스크립트 이름: 매번 새 스크립트를 만들지 않고 이 하나를 찾아 다시 쓴다 (OneDrive 에 스크립트가 쌓이지 않게) */
@@ -989,10 +1024,11 @@ async function xOpenList(c: SheetCtx): Promise<Frame> {
 async function xOpenEditor(c: SheetCtx): Promise<Frame> {
   let p = await xPaneFrame(c);
   if (p && await isEditorView(p)) {
-    if ((await xFirstLine(p)).startsWith(SCRIPT_MARK)) return p;
+    const line1 = await xFirstLine(c, p);
+    if (line1.startsWith(SCRIPT_MARK)) return p;
     // 사용자 스크립트가 열려 있다: 저장 안 한 변경이 있으면 건드리지 않고 멈춘다
     const dirty = await ev<boolean>(p, `(() => { const b = document.querySelector('[data-testid=testId-EditorHeaderCardSaveButton]'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true'; })()`).catch(() => false);
-    if (dirty) throw new CdpmError('The Office Scripts pane shows one of the user\'s scripts with unsaved changes, so CDPM left it alone. Ask the user to save or close it, then call again.');
+    if (dirty) throw new CdpmError(`The Office Scripts pane shows one of the user's scripts with unsaved changes (its first line: "${line1.slice(0, 50)}"), so CDPM left it alone. Ask the user to save or close it, then call again.${traceNote()}`);
     await clickIn(c.s, '', p, `document.querySelector('[data-testid=testId-DetailsPageBackButton]')`, 'Back to all scripts');
     p = (await waitFor(async () => { const x = await xPaneFrame(c); return x && await isListView(x) ? x : undefined; }, 10_000, 400)) ?? undefined;
   }
@@ -1161,7 +1197,7 @@ async function xSetCode(c: SheetCtx, e: Frame, code: string) {
     ta.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
     await new Promise((r) => setTimeout(r, 400));
   })()`);
-  const first = await xFirstLine(e);
+  const first = await xFirstLine(c, e);
   if (!first.startsWith(SCRIPT_MARK)) throw new CdpmError(`The script code did not go into the editor (first line is "${first.slice(0, 60)}").`);
 }
 
@@ -1314,7 +1350,7 @@ async function xFormat(c: SheetCtx, range: string, f: SheetFormat, timeout: numb
   if (f.valign) L.push(`fmt.setVerticalAlignment(ExcelScript.VerticalAlignment.${({ top: 'top', middle: 'center', bottom: 'bottom' } as const)[f.valign]});`);
   if (f.wrap !== undefined) L.push(`fmt.setWrapText(${f.wrap});`);
   // 콜백 안에서 엑셀 API 를 부르면 Office 스크립트가 그 콜백을 비동기로 바꿔 값이 깨진다 → 개수는 먼저 받아 반복문으로
-  if (f.number_format) L.push(`{ const nr: number = r.getRowCount(); const nc: number = r.getColumnCount(); const nf: string[][] = []; for (let i = 0; i < nr; i++) { const row: string[] = []; for (let k = 0; k < nc; k++) row.push(${JSON.stringify(f.number_format)}); nf.push(row); } r.setNumberFormatLocal(nf); }`);
+  if (f.number_format) L.push(`{ const nr: number = r.getRowCount(); const nc: number = r.getColumnCount(); const nf: string[][] = []; for (let i = 0; i < nr; i++) { const row: string[] = []; for (let k = 0; k < nc; k++) row.push(${JSON.stringify(f.number_format)}); nf.push(row); } r.setNumberFormats(nf); }`);
   if (f.borders) {
     const edges = f.borders === 'outer' ? ['edgeTop', 'edgeBottom', 'edgeLeft', 'edgeRight'] : ['edgeTop', 'edgeBottom', 'edgeLeft', 'edgeRight', 'insideHorizontal', 'insideVertical'];
     L.push(`for (const e of [${edges.map((x) => `ExcelScript.BorderIndex.${x}`).join(', ')}]) { const b = fmt.getRangeBorder(e); b.setStyle(ExcelScript.BorderLineStyle.${f.borders === 'none' ? 'none' : 'continuous'}); ${f.borders !== 'none' && f.border_color ? `b.setColor(${hex(f.border_color)});` : ''} }`);
