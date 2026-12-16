@@ -116,6 +116,8 @@ export function macCommands(combo: KeyCombo): string[] {
 /** 글자 하나를 칠 때의 키 정의. 대문자는 Shift를 함께 누른 것으로 보낸다. 한글 등은 key=글자로 보낸다. */
 export function charKey(ch: string): { def: KeyDef; shift: boolean } {
   if (ch === '\n' || ch === '\r') return { def: NAMED.Enter, shift: false };
+  // 탭 문자는 Tab 키 (글자 \t 를 넣지 않고 다음 칸·입력칸으로 넘어간다: 시트에서 "값\t값" 이 옆 칸으로 간다)
+  if (ch === '\t') return { def: { ...NAMED.Tab, text: '' }, shift: false };
   if (ch === ' ') return { def: NAMED.Space, shift: false };
   if (/^[A-Z]$/.test(ch)) return { def: { key: ch, code: `Key${ch}`, keyCode: ch.charCodeAt(0), text: ch }, shift: true };
   if (/^[a-z]$/.test(ch)) return { def: { key: ch, code: `Key${ch.toUpperCase()}`, keyCode: ch.toUpperCase().charCodeAt(0), text: ch }, shift: false };

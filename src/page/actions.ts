@@ -1339,6 +1339,11 @@ async function setDateLikeHuman(s: PageSession, fs: PageSession, obj: string, in
   return `Typed [${ref}] ${JSON.stringify(text)} (${s.human ? 'human input: ' : ''}typed into the ${type} field with keys)`;
 }
 
+/** 지금 포커스된 곳에 글자마다 진짜 키 이벤트로 친다 (ref 없이: 시트 도구가 이미 눌러 둔 입력칸에) */
+export async function typeKeys(s: PageSession, text: string) {
+  await typeChars(s, text);
+}
+
 /** 글자마다 진짜 키 이벤트(keydown → keypress → input → keyup)를 보낸다. 사람이 친 것과 같은 이벤트 순서. */
 async function typeChars(s: PageSession, text: string) {
   if (s.human) {
@@ -2227,16 +2232,24 @@ export async function upload(s: PageSession, agent: string, ref: string | undefi
   }
 }
 
-export async function evaluate(s: PageSession, expression: string, timeoutSec = 30, pageWorld = false): Promise<string> {
+export async function evaluate(s: PageSession, expression: string, timeoutSec = 30, pageWorld = false, inside?: { agent: string; ref: string }): Promise<string> {
   await s.ensureNoDialog();
-  const r = await s.evaluate(expression, { awaitPromise: true, timeoutMs: timeoutSec * 1000, once: true, pageWorld }).catch(async (e: Error) => {
+  // inside: 그 ref 요소가 든 문서에서 돌린다 (다른 사이트 iframe 이면 그 iframe 의 연결, 같은 프로세스 iframe 이면 그 frameId)
+  let es = s, frameId: string | undefined;
+  if (inside) {
+    if (pageWorld) throw new CdpmError('ref works only in the isolated world (omit world).');
+    const t = targetOf(s, inside.agent, inside.ref);
+    es = t.targetId ? await pageSession(s.slot, t.targetId) : s;
+    frameId = t.frameId;
+  }
+  const r = await es.evaluate(expression, { awaitPromise: true, timeoutMs: timeoutSec * 1000, once: true, pageWorld, frameId }).catch(async (e: Error) => {
     if (/Execution context was destroyed|navigated or closed/i.test(e.message)) {
       throw new CdpmError('The page navigated while the script was running; it was not re-run (it may have partly run). Check the page with browser_text or browser_snapshot.');
     }
     if (e instanceof CdpTimeoutError) {
       // 시간이 넘은 스크립트를 그대로 두면 탭 잠금이 풀린 뒤에도 돌아 다음 조작과 섞인다 → 멈추라고 보낸다.
       // (지금 돌고 있는 코드만 멈춘다. 타이머·fetch를 기다리는 중인 코드는 Chrome이 멈춰 주지 않는다.)
-      await s.send('Runtime.terminateExecution', {}, 2000).catch(() => undefined);
+      await es.send('Runtime.terminateExecution', {}, 2000).catch(() => undefined);
       throw new CdpmError(
         `The script did not finish within ${timeoutSec}s. A stop was sent to the page, but code waiting on timers or requests may still be running; it was not re-run, so don't just call it again (it would run twice). ` +
         'For a long job pass timeout (up to 600), or do it in smaller steps.',

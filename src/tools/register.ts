@@ -28,6 +28,7 @@ import { ancestorsOf, findLines, paginate, subtree, takeSnapshot } from '../page
 import { hasUnread, recentDelivered, sendMessage, takeUnread, waitUnread } from '../registry/messages.js';
 import { readRegistry, updateRegistry, type BlockStamp } from '../registry/store.js';
 import { mouseFromTabStrip } from '../page/human.js';
+import { sheetAction, type SheetArgs } from '../page/sheet.js';
 import {
   attachSlot, forgetSlot, freeSlots, launchSlot, liveSlots, markCreated, probeSure, ownershipWarnings, pickTab, recordAction, setSlotHuman, humanOn, humanSlots, syncTabs,
   type TabKind, type TabView,
@@ -1011,7 +1012,7 @@ export function registerTools(server: McpServer) {
       'fast=true inserts very long text at once without key events. Date/time inputs take their format (time "19:30", date "2026-10-08"): the value is set directly (change event isTrusted=false), or with human input on it is typed into the field with keys. ' +
       'A read-only field is usually a site calendar/clock picker: click it open and click the date/time instead.',
     inputSchema: {
-      slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, ref: z.string().describe('ref of the element to type into'), text: z.string().optional().describe('Text to type (or secret instead)'),
+      slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, ref: z.string().describe('ref of the element to type into'), text: z.string().optional().describe('Text to type (or secret instead). \\n presses Enter and \\t presses Tab (moves to the next field or cell)'),
       secret: z.string().optional().describe('Instead of text: the name of a secret the user saved with \`cdpm secret set NAME\` (passwords and the like). CDPM types the value; it never appears in results or to you. A secret not tied to a site only goes into password fields'),
       clear: z.boolean().optional().describe('Clear existing content'), submit: z.boolean().optional().describe('Press Enter after'),
       fast: z.boolean().optional().describe('Very long text: insert at once without key events'), read: readArg, summary: summaryArg,
@@ -1186,13 +1187,64 @@ export function registerTools(server: McpServer) {
     description: 'Evaluates a JavaScript expression in the tab and returns the result as JSON. Escape hatch only when other tools can\'t do it. ' +
       'Runs in an isolated world by default: DOM can be read and modified, but globals created by page scripts (window.appVar, etc.) are not visible, and the page cannot see this code. ' +
       'world="page" runs it in the page\'s own world instead (page variables and functions are usable; top document only). The page can then observe what the code does (it goes through any functions the site has wrapped), so use it only when page variables/functions are really needed or the user asks.',
-    inputSchema: { slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, expression: z.string().describe('JS expression (Promises are awaited)'), timeout: z.number().min(1).max(600).optional().describe('Max seconds to wait for the result (default 30). Raise it for long jobs (bulk collection, many requests) instead of re-running'), world: z.enum(['isolated', 'page']).optional().describe('isolated (default): separate from page scripts. page: the page\'s own world, to use variables/functions the site defined'), summary: summaryArg },
+    inputSchema: { slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, expression: z.string().describe('JS expression (Promises are awaited)'), timeout: z.number().min(1).max(600).optional().describe('Max seconds to wait for the result (default 30). Raise it for long jobs (bulk collection, many requests) instead of re-running'), world: z.enum(['isolated', 'page']).optional().describe('isolated (default): separate from page scripts. page: the page\'s own world, to use variables/functions the site defined'), ref: z.string().optional().describe('Run inside the document that holds this ref element (an element inside an iframe, e.g. a web Excel/Word grid in another site\'s frame). Isolated world only'), summary: summaryArg },
   }, async (args) => {
     // 휴먼 입력 슬롯: 스크립트는 사람 아닌 이벤트(el.click() 같은 가짜 클릭, 값 직접 넣기)를 만들 수 있어 막는다
     if (typeof args.slot === 'number' && humanOn(readRegistry().slots[String(args.slot)]) && !process.env.CDPM_TEST_HUMAN_HEADLESS) {
       return textResult(`Refused: slot ${args.slot} has human input on, so browser_eval is off there (scripts can make non-human events such as el.click() or setting values directly). Use the read tools (browser_text, browser_snapshot) and action tools instead, or turn human input off (browser_launch human: false).`, true);
     }
-    return onTab(args, 'action', 'eval JS', async (s) => ({ text: await act.evaluate(s, args.expression, args.timeout ?? 30, args.world === 'page') }), { page: true });
+    return onTab(args, 'action', 'eval JS', async (s) => ({ text: await act.evaluate(s, args.expression, args.timeout ?? 30, args.world === 'page', args.ref ? { agent: args.agent ?? DEFAULT_AGENT, ref: args.ref } : undefined) }), { page: true });
+  });
+
+  // ---------- 표 (구글 시트·웹용 엑셀) ----------
+  server.registerTool('browser_sheet', {
+    title: 'Spreadsheet (Google Sheets / Excel for the web)',
+    description: 'Reads and edits an open Google Sheets file or Excel for the web workbook; the app is detected from the tab and named in the result. One call does the whole step (selects, acts, answers the "only the top-left value is kept" box, reads back to check), so in these apps don\'t click grid cells by x/y, read cells from screenshots, type cell by cell, press copy/paste keys or wait fixed seconds. ' +
+      'Actions: info (sheets, selection, editing state, status bar sum/average, open dialog); ' +
+      'select {range}; ' +
+      'read {range?, formulas?}: values as displayed with column letters and row numbers, merged ranges, error cells (#REF! etc.); formulas: true adds each formula; no range = the used area; ' +
+      'write {range: start cell, values: rows of cells}: a value starting with = is a formula; the app converts input like 00123 → 123 or 1,234 → number (start with \' to keep text as typed); refuses to paste over merged cells unless replace_merged; Google only: html = an HTML <table> with inline styles and colspan/rowspan to paste a styled table in one go; ' +
+      'merge {range, how: all|rows|columns} (refuses when it would delete values unless confirm: true; unmerging does not bring them back), unmerge {range}; ' +
+      'format {range, format: {bold, italic, underline, strikethrough, font, size, color, fill (#RRGGBB), align, valign, wrap, number_format, borders, border_color, col_width, row_height (px), gridlines}}; ' +
+      'filter {range: one header cell of the column, keep: [values to show] | off: true; no keep = list the column\'s values}; sort {range: one header cell, descending} (sorts the table around it, header row kept); ' +
+      'sheet {sheet_op: list|switch|add|rename|delete, name, new_name; delete needs confirm}; ' +
+      'command (Google Sheets): runs one menu command by its exact name in the sheet\'s UI language through the menu search (e.g. "필터 만들기"/"Create a filter", "조건부 서식"/"Conditional formatting", "범위 정렬"/"Sort range"); with range it selects first; it returns the dialog or side panel that opened, to continue with browser_snapshot; never press Enter in the menu search yourself (results lag and include "Move to trash"); ' +
+      'script (Excel for the web): runs Office Scripts TypeScript as the body of main(workbook: ExcelScript.Workbook) and returns what it returns as JSON (sort, filter, charts, data validation, conditional formats, tables…); CDPM keeps one script of its own (first line "// CDPM sheet tool") in the Automate pane and never edits other scripts. ' +
+      'Ranges: B2, B2:D9, B:D, 3:5, or with a sheet "Sheet1!B2:D9" / "\'My sheet\'!A1". Google Sheets is driven with page-internal copy/paste events (the user\'s clipboard is untouched) and Excel with Office Scripts, so the tab can stay in the background; refused on human-input slots.',
+    inputSchema: {
+      slot: slotArg, agent: agentArg, tab: tabArg, multiSlot: multiSlotArg, summary: summaryArg,
+      action: z.enum(['info', 'select', 'read', 'write', 'merge', 'unmerge', 'format', 'filter', 'sort', 'sheet', 'command', 'script']).describe('What to do'),
+      keep: z.array(z.string()).optional().describe('filter: show only rows whose value in that column is one of these (as displayed)'),
+      off: z.boolean().optional().describe('filter: remove the filter (all rows show again)'),
+      descending: z.boolean().optional().describe('sort: Z→A / largest first'),
+      range: z.string().optional().describe('A1 range, optionally with a sheet: "B2:D9", "Sheet1!B2", "B:D". For write: the start cell'),
+      values: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()]))).optional().describe('write: rows of cells, e.g. [["Name","Qty"],["Apple",3],["Total","=SUM(B2:B2)"]]'),
+      html: z.string().optional().describe('write (Google Sheets only): an HTML <table> (inline styles: background, color, font-weight, font-size, text-align, border; colspan/rowspan merge) pasted at range'),
+      formulas: z.boolean().optional().describe('read: also list the formulas'),
+      how: z.enum(['all', 'rows', 'columns']).optional().describe('merge: all = one block (default), rows = each row separately, columns = each column separately'),
+      confirm: z.boolean().optional().describe('merge that deletes values, or sheet delete: true only when the user wants that'),
+      replace_merged: z.boolean().optional().describe('write: allow writing over merged cells (they get unmerged)'),
+      sheet_op: z.enum(['list', 'switch', 'add', 'rename', 'delete']).optional().describe('sheet: what to do with sheets (tabs)'),
+      name: z.string().optional().describe('sheet: sheet name (for add: the new name; for rename: the current name)'),
+      new_name: z.string().optional().describe('sheet rename: the new name'),
+      command: z.string().optional().describe('command (Google Sheets): exact menu command name in the sheet\'s UI language'),
+      code: z.string().optional().describe('script (Excel): body of main(workbook); use workbook.getActiveWorksheet() etc. and return a value'),
+      format: z.object({
+        bold: z.boolean().optional(), italic: z.boolean().optional(), underline: z.boolean().optional(), strikethrough: z.boolean().optional(),
+        font: z.string().optional(), size: z.number().optional(), color: z.string().optional().describe('#RRGGBB'), fill: z.string().optional().describe('#RRGGBB'),
+        align: z.enum(['left', 'center', 'right']).optional(), valign: z.enum(['top', 'middle', 'bottom']).optional(), wrap: z.boolean().optional(),
+        number_format: z.string().optional().describe('e.g. #,##0 / 0.0% / yyyy-mm-dd / #,##0"원"'),
+        borders: z.enum(['all', 'outer', 'none']).optional(), border_color: z.string().optional(),
+        col_width: z.number().optional().describe('px, for the columns of range'), row_height: z.number().optional().describe('px, for the rows of range'),
+        gridlines: z.boolean().optional().describe('show the sheet gridlines (whole sheet)'),
+      }).optional().describe('format: what to set (only the given fields change)'),
+      timeout: z.number().min(5).max(300).optional().describe('Excel scripts: max seconds to wait (default 60)'),
+    },
+  }, async (args) => {
+    if (typeof args.slot === 'number' && humanOn(readRegistry().slots[String(args.slot)]) && !process.env.CDPM_TEST_HUMAN_HEADLESS) {
+      return textResult(`Refused: slot ${args.slot} has human input on, and browser_sheet works with page-internal events and scripts (not human input). Use the normal tools there (browser_click, browser_type), or turn human input off.`, true);
+    }
+    return onTab(args, 'action', `sheet ${args.action}`, async (s) => ({ text: await sheetAction(s, args as SheetArgs) }), { page: true });
   });
 
   // ---------- 네트워크 ----------
@@ -1395,6 +1447,7 @@ const INSTRUCTIONS_CLAUDE_CODE = `CDPM: controls Chrome slots ${MIN_SLOT}-${MAX_
 - Action tools (navigate, click, type, key, back, forward, reload, select, scroll, fill, hover, drag, upload, dialog) accept read, which appends the page after the action. If the next decision needs the page, use read instead of a separate read call: text for articles, snapshot when you need buttons/links to click, changes to see only what changed on the same page (shortest).
 - Never tell the user something is absent (no error message, nothing changed, not logged in) based only on one read right after an action. When a submit/login/search seems to have done nothing, take a screenshot to check first; if still unsure, say you could not confirm it.
 - Fill several inputs on one page (login, search filters, etc.) with one browser_fill. File attach: browser_upload (file input ref, or click the "attach" button first, then call without ref). Hover menus: browser_hover; drag/sliders: browser_drag; downloads: click the button, then browser_download_wait returns the saved file path. Chrome's toolbar download list is browser UI CDPM can't click; to open a download as a user would from it, open chrome://downloads (edge://downloads on Edge) in a tab and click the file there. Opening a downloaded file or 'Show in folder' launches a program on the user's PC: do it only when the user asked for it.
+- Google Sheets and Excel for the web: use browser_sheet (read, write, merge, format, filter, sort, sheets; Google menu commands; Excel Office Scripts). One call does the whole step and checks it, so don't click grid cells by x/y, read cells from screenshots, type cell by cell or press copy/paste keys there. Read before you change (it shows merged cells, formulas and errors), and read again after a sort or row insert (formulas that point at the row above shift). Merging keeps only the top-left value: confirm: true only when the user wants that. A clipboard permission request from these sites is not needed for this: don't allow it unless the user asks.
 - browser_snapshot returns only page 1 (top) of long pages. Don't page through: to find inputs/buttons use interactive=true or find="title|subject" (| for alternatives); for text content use browser_text. A summary you leave is visible to other agents in browser_status.
 - Keep waits minimal. Never use fixed waits (seconds).
 - Waits that may take minutes (bulk collection/processing, waiting for user login, etc.) are not done by main: hand them to a background subagent (run_in_background: true), then tell the user the status right away and keep the conversation going. While main waits in browser_wait or runs a long foreground shell command, it can't answer the user.

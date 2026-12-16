@@ -125,9 +125,13 @@ describe('원격 슬롯 (cdpm serve)', () => {
     let r = await call(c, 'browser_text', { slot: 'office:5' });
     assert.ok(r.isError);
     assert.match(r.text, /not shared/);
-    r = await call(c, 'browser_eval', { slot: 'office:2', expression: '1+1', agent: 'rt' });
+    r = await call(c, 'browser_upload', { slot: 'office:2', files: ['/nonexistent.txt'], agent: 'rt' });
     assert.ok(r.isError);
-    assert.match(r.text, /--allow eval/);
+    assert.match(r.text, /--allow upload/);
+    // eval 은 원격에서도 기본으로 된다
+    r = await call(c, 'browser_eval', { slot: 'office:2', expression: '1+1', agent: 'rt' });
+    assert.ok(!r.isError, r.text);
+    assert.match(r.text, /\b2\b/);
   });
 
   it('없는 PC, 섞인 호출은 알아듣게 거절한다', async () => {

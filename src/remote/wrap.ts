@@ -124,7 +124,9 @@ export interface ServePolicy {
 }
 
 /** 원격에서는 기본으로 막는 도구: 이 PC의 파일을 읽어 웹에 올리는 것, 페이지에서 아무 코드나 돌리는 것 */
-export const SERVE_DENY: Record<string, string> = { browser_upload: 'upload', browser_eval: 'eval' };
+export const SERVE_DENY: Record<string, string> = { browser_upload: 'upload' };
+/** 예전에 막았다가 기본으로 연 기능: --allow 에 써도 오류 없이 넘어간다 (eval 은 0.1.46부터 원격에서도 기본 허용) */
+export const SERVE_ALWAYS_ON = ['eval'];
 
 /** 슬롯 목록을 공유 범위로 줄인 browser_status 글 */
 function filterStatus(text: string, slots: Set<number>): string {

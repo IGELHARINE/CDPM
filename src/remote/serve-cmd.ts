@@ -16,7 +16,7 @@ import { cdpmHome } from '../paths.js';
 import { pidAlive, sleep } from '../util.js';
 import { installedVersion, VERSION } from '../version.js';
 import { parseSlotSet, startServe } from './serve.js';
-import { SERVE_DENY } from './wrap.js';
+import { SERVE_ALWAYS_ON, SERVE_DENY } from './wrap.js';
 
 interface ServeInfo { pid: number; version: string; host: string; port: number; slots: number[] | null; allow: string[]; startedAt: string; observePort?: number | null; /** cdpm serve에 준 --observe-port 값 그대로 (설정이 바뀌었는지 볼 때) */ observeSpec?: string | null; /** 이 PC의 Tailscale 이름 (폰 주소 안내용) */ name?: string }
 
@@ -90,7 +90,7 @@ export async function serveCommand(rest: string[]): Promise<'running' | 'done'> 
   // 옵션은 띄우기 전에 확인한다 (잘못 쓰면 바로 알린다)
   const slotSpec = opt('--slots');
   const allowSpec = opt('--allow');
-  const allow = [...new Set((allowSpec ?? '').split(',').map((x) => x.trim()).filter(Boolean))].sort();
+  const allow = [...new Set((allowSpec ?? '').split(',').map((x) => x.trim()).filter(Boolean))].filter((a) => !SERVE_ALWAYS_ON.includes(a)).sort();
   const known = Object.values(SERVE_DENY);
   for (const a of allow) if (!known.includes(a)) throw new CdpmError(`--allow 에 쓸 수 있는 것: ${known.join(', ')} (받은 값: ${a})`);
   const slots = slotSpec ? [...parseSlotSet(slotSpec)].sort((a, b) => a - b) : null;

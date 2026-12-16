@@ -29,7 +29,7 @@ CDPM은 Chrome을 최대 99개("슬롯") 정해진 디버깅 포트에 띄워 �
 - Claude: 다른 PC 슬롯은 `이름:번호`로 씁니다 (예: `desktop-ab12cd3:5`, 그 PC의 Tailscale 이름). 켜기·이동·읽기·클릭·서브에이전트·메시지 모두 내 슬롯과 같습니다. `browser_status`에 연결되는 PC와 그 슬롯이 나옵니다. `cdpm remote`로 내 기기 중 `cdpm serve`가 켜진 곳을 보고, `cdpm remote name desktop-ab12cd3 office`로 짧은 이름을 붙일 수 있습니다 (`office:5`).
 - 옵저버: 오른쪽 세로 줄 맨 위 기기 버튼에서 Tailscale 상태(로그인됨·로그아웃·미설치·꺼짐·승인 대기 등)와 고치는 버튼(로그인·Tailscale 열기·설치)을 보고, 이 PC와 `cdpm serve`가 켜진 기기를 고릅니다. 고르면 그 PC 슬롯을 보고 관리합니다. Claude도 바꿀 수 있습니다: `cdpm observe --device <이름|this> --cols 3 --interval 2 --bg grid`는 열린 옵저버를 그 자리에서 바꿉니다.
 - 폰에서 보기: `cdpm serve`가 켜진 PC의 옵저버를 폰(또는 내 다른 기기) 브라우저로 `http://그 PC Tailscale 이름:14900/`에서 엽니다. 화면은 PC 옵저버와 같고, 폰처럼 좁은 화면에서는 오른쪽 세로 줄만 아래로 내려옵니다. 폰에도 Tailscale을 깔고 같은 계정으로 로그인해야 합니다. 주소는 `cdpm serve --status`에 나옵니다 (`--observe-port 14901`로 포트 변경, `off`로 끄기).
-- 보안: 크롬 디버깅 포트는 그 PC 밖으로 나가지 않고 CDPM 도구 호출만 오갑니다. `cdpm serve`는 그 PC의 Tailscale 주소(100.x)에서만 받고, 요청마다 Tailscale에 물어 같은 계정의 기기인지 확인합니다 (태그 기기·공유받은 남의 기기는 거절). 웹 페이지에서 온 요청은 막습니다 (Origin·Sec-Fetch 머리말, 전용 머리말 필수, Host 확인). `browser_eval`·`browser_upload`는 그 PC가 허락해야 원격에서 씁니다 (`cdpm serve --allow eval,upload`). `--slots 3-7`로 일부 슬롯만 공유할 수 있습니다. 받은 명령은 모두 기록됩니다 (`cdpm serve --log`).
+- 보안: 크롬 디버깅 포트는 그 PC 밖으로 나가지 않고 CDPM 도구 호출만 오갑니다. `cdpm serve`는 그 PC의 Tailscale 주소(100.x)에서만 받고, 요청마다 Tailscale에 물어 같은 계정의 기기인지 확인합니다 (태그 기기·공유받은 남의 기기는 거절). 웹 페이지에서 온 요청은 막습니다 (Origin·Sec-Fetch 머리말, 전용 머리말 필수, Host 확인). `browser_upload`는 그 PC가 허락해야 원격에서 씁니다 (`cdpm serve --allow upload`). `--slots 3-7`로 일부 슬롯만 공유할 수 있습니다. 받은 명령은 모두 기록됩니다 (`cdpm serve --log`).
 - `cdpm serve`는 창 없이 뒤에서 돌고 명령은 바로 끝납니다. `cdpm serve --status`(상태), `--log`(다른 PC가 한 일), `--stop`(끄기). CDPM을 업데이트한 뒤 `cdpm serve`를 다시 치면 새 버전으로 다시 켜지고, 연결된 PC는 저절로 다시 붙습니다. 버전이 달라 어느 한쪽에 없는 도구·옵션은 옵션이 빠진 채 실행하지 않고 알려 줍니다.
 - 윈도우: `cdpm serve`는 로그인한 상태에서 켜십시오 (창 있는 슬롯이 그 화면에 뜹니다). Node.js 방화벽 허용 규칙이 없는 PC는 처음 한 번 개인(Tailscale) 네트워크 허용을 물을 수 있습니다.
 
@@ -288,6 +288,7 @@ MCP 서버가 처음 켜질 때 한 번, 따로 설정하지 않아도 다음을
 | `browser_drag` | 진짜 마우스로 끌어 놓기: 드래그 앤 드롭·슬라이더·순서 바꾸기. 놓을 곳은 `to`(ref)·`to_text`(글자)·`dx`/`dy`. HTML 드래그도 OS 드래그 없이 처리. `draggable` 요소에도 ref가 붙음 |
 | `browser_download_wait` | 다운로드가 끝날 때까지 기다리고 저장된 파일 경로 돌려주기 (다운로드 폴더는 사용자 Chrome 설정 그대로) |
 | `browser_pdf` | 지금 페이지를 PDF로 저장 (경로를 안 주면 다운로드 폴더에 제목으로) |
+| `browser_sheet` | 구글 시트·웹용 엑셀을 한 번 부를 때 한 단계씩 끝냄: 읽기(값·수식·병합·오류), 표 쓰기, 병합·병합 해제, 서식(굵게·글꼴·크기·색·정렬·줄바꿈·테두리·숫자 형식·열 너비·행 높이·눈금선), 필터, 정렬, 시트 목록·바꾸기·추가·이름 바꾸기·삭제, 구글 메뉴 명령, 엑셀 Office 스크립트. 사용자 클립보드는 쓰지 않음 |
 | `browser_upload` | 파일 올리기: 파일 칸 ref에 바로 넣거나, "첨부" 버튼을 클릭한 뒤(OS 파일 창은 CDPM이 가로채서 사용자 화면에 안 뜸) ref 없이 넣기 |
 | `browser_select` | `<select>` 드롭다운: 포커스 후 키로 이동 (Windows는 화살표 키, macOS는 항목 앞글자 입력. 진짜 이벤트, 목록 창 없음). 휴먼 입력 슬롯은 눌러서 목록을 열고 방향키로 고름 (위 "휴먼 입력" 참고) |
 | `browser_press_key` | `Enter`, `Tab`, `Control+A`(macOS는 `Meta+A`) 등 (복사·붙여넣기 키는 거부) |
@@ -339,7 +340,7 @@ cdpm purge <슬롯>                    꺼진 슬롯의 프로필(로그인 정�
 cdpm downloads <슬롯> <폴더>          그 슬롯의 다운로드 폴더 변경 (다음에 켤 때부터 적용, --reset: 기본 폴더로)
 cdpm status                         슬롯 현황
 cdpm observe [슬롯...] [--cols N]    옵저버 (탭 화면 실시간 보기·관리, --interval 초, --bg 배경, --device 이름|this, --port N, --stop: 끄기). 열린 옵저버가 있으면 그 자리에서 바꿈
-cdpm serve [--slots 3-7] [--allow eval,upload]  내 다른 PC(같은 Tailscale 계정)가 이 PC 슬롯을 쓰게 열기, 창 없이 뒤에서 돎 (--status, --log, --stop). 폰 브라우저 옵저버: Tailscale 주소:14900 (--observe-port N|off)
+cdpm serve [--slots 3-7] [--allow upload]  내 다른 PC(같은 Tailscale 계정)가 이 PC 슬롯을 쓰게 열기, 창 없이 뒤에서 돎 (--status, --log, --stop). 폰 브라우저 옵저버: Tailscale 주소:14900 (--observe-port N|off)
 cdpm remote                         내 기기와 cdpm serve 켜진 곳 보기 (cdpm remote name <기기> <짧은 이름>: 짧은 이름 붙이기)
 cdpm statusline                     상태줄용 한 줄
 cdpm statusline-setup               Claude Code 상태줄에 슬롯 표시 켜기 (원래 설정 백업)
