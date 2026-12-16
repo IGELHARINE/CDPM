@@ -4,7 +4,7 @@
 // - 엑셀 웹: 칸이 다른 사이트 iframe 안에 있고 가짜 붙여넣기·복사를 받지 않는다 → 이름 상자는 진짜 키로,
 //   나머지는 Office 스크립트(자동화 탭의 코드 편집기)에 코드를 넣고 실행해 결과를 출력 창에서 읽는다.
 import { randomBytes } from 'node:crypto';
-import { type PageSession, pageSession } from '../cdp/sessions.js';
+import { browserConnection, type PageSession, pageSession } from '../cdp/sessions.js';
 import { listFrameTargets } from '../cdp/targets.js';
 import { CdpmError } from '../errors.js';
 import { sleep } from '../util.js';
@@ -90,11 +90,16 @@ async function childFrames(parent: Frame): Promise<Frame[]> {
 
 /** 그 문서에서 식이 가리키는 요소를 진짜 마우스로 누른다 */
 async function clickIn(s: PageSession, agent: string, f: Frame, selectorExpr: string, what: string, double = false) {
-  const p = await ev<{ x: number; y: number } | null>(f, `(() => { const e = ${selectorExpr}; if (!e) return null;
+  // 메뉴 항목은 감싼 요소의 가운데가 항목 밖일 수 있다 (실측: 엑셀 "최근 스크립트") → 메뉴 항목 자체의 왼쪽 안쪽을 누른다
+  const p = await ev<{ x: number; y: number; menu?: boolean } | null>(f, `(() => { let e = ${selectorExpr}; if (!e) return null;
+    const mi = e.closest && e.closest('[role=menuitem], [role=menuitemcheckbox], [role=menuitemradio]'); if (mi) e = mi;
     const b0 = e.getBoundingClientRect(); if (b0.bottom < 0 || b0.top > innerHeight || b0.right < 0 || b0.left > innerWidth) e.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    const b = e.getBoundingClientRect(); return b.width && b.height ? { x: b.x + b.width / 2, y: b.y + b.height / 2 } : null; })()`);
+    const b = e.getBoundingClientRect(); if (!b.width || !b.height) return null;
+    return mi ? { x: b.x + Math.min(40, b.width / 2), y: b.y + b.height / 2, menu: true } : { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
   if (!p) throw new CdpmError(`${what} is not on the page (or has no size).${traceNote()}`);
   const x = Math.round(p.x + f.ox), y = Math.round(p.y + f.oy);
+  // 엑셀 메뉴 항목은 마우스가 먼저 올라가 있어야 누름을 받는다 (실측: 바로 누르면 메뉴만 닫힘)
+  if ((p as { menu?: boolean }).menu) { await s.send('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y, button: 'none' }); await sleep(250); }
   const r = await act.clickAt(s, 'cdpm-sheet', undefined, x, y, double);
   trace.push(`${what} → (${x},${y}) ${r.replace(/^Clicked \(\d+, \d+\)/, '').trim().slice(0, 60)}`);
   if (trace.length > 12) trace.shift();
@@ -603,13 +608,6 @@ async function gToggle(c: SheetCtx, id: string, want: boolean) {
   if (on !== want) await clickIn(c.s, '', c.top, `document.querySelector('#${id}')`, `#${id}`);
 }
 
-async function gMenuPick(c: SheetCtx, buttonId: string, index: number, what: string) {
-  await clickIn(c.s, '', c.top, `document.querySelector('#${buttonId}')`, what);
-  const ok = await waitFor(() => ev<boolean>(c.top, `(() => { const m = [...document.querySelectorAll('.goog-menu')].find((x) => x.getClientRects().length && getComputedStyle(x).visibility !== 'hidden'); return !!m && m.querySelectorAll('.goog-menuitem').length > ${index}; })()`), 2500);
-  if (!ok) { await act.pressKey(c.s, 'Escape'); throw new CdpmError(`${what} menu did not open.`); }
-  await clickIn(c.s, '', c.top, `[...document.querySelectorAll('.goog-menu')].find((x) => x.getClientRects().length && getComputedStyle(x).visibility !== 'hidden').querySelectorAll('.goog-menuitem')[${index}]`, what);
-}
-
 async function gColor(c: SheetCtx, buttonId: string, hex: string, what: string, openFirst?: string) {
   const want = hex.toLowerCase().replace(/^#?/, '#');
   if (!/^#[0-9a-f]{6}$/.test(want)) throw new CdpmError(`${what}: give a color as #RRGGBB (got "${hex}").`);
@@ -903,18 +901,6 @@ async function childFramesBySrc(parent: Frame): Promise<Frame[]> {
   return out;
 }
 
-/** 코드 편집기(Office 스크립트) iframe 찾기 */
-async function xEditorFrame(c: SheetCtx): Promise<Frame | undefined> {
-  const seen = new Set<string>();
-  for (const f of [...await childFrames(c.x!), ...await childFramesBySrc(c.x!)]) {
-    const key = `${f.s.targetId}:${f.frameId ?? ''}`;
-    if (seen.has(key)) continue;
-    seen.add(key);
-    if (await ev<boolean>(f, `!!document.querySelector('[data-testid=testId-EditorHeaderCardRunButton], [data-automation-id=testId-EditorHeaderCardRunButton]') && !!document.querySelector('.monaco-editor textarea')`, 4000).catch(() => false)) return f;
-  }
-  return undefined;
-}
-
 async function xFirstLine(e: Frame): Promise<string> {
   return ev<string>(e, `(async () => {
     const ta = document.querySelector('.monaco-editor textarea');
@@ -927,46 +913,240 @@ async function xFirstLine(e: Frame): Promise<string> {
   })()`);
 }
 
-/** 편집기에 보이는 줄들 (위에서부터) */
-async function xLines(e: Frame): Promise<string[]> {
-  return ev<string[]>(e, `[...document.querySelectorAll('.view-line')].sort((a, b) => parseFloat(a.style.top) - parseFloat(b.style.top)).map((l) => l.textContent.replace(/\\u00a0/g, ' '))`);
-}
-/** 엑셀이 새 스크립트에 넣어 주는 예제 그대로인지 (아무도 손대지 않은 새 스크립트 → 써도 된다) */
-async function xUntouchedTemplate(e: Frame): Promise<boolean> {
-  const all = (await xLines(e).catch(() => [])).join('\n');
-  return /function main\(workbook: ExcelScript\.\s*Workbook\)/.test(all) && /setColor\("yellow"\)/.test(all) && /TODO/.test(all) && all.length < 900;
+/** CDPM 스크립트 이름: 매번 새 스크립트를 만들지 않고 이 하나를 찾아 다시 쓴다 (OneDrive 에 스크립트가 쌓이지 않게) */
+const TOOL_SCRIPT = 'CDPM sheet tool';
+const PANE_SEL = `document.querySelector('[data-testid=testId-CodeEditor], [data-testid=testId-Backstage], [data-testid=testId-EditorHeaderCardRunButton]')`;
+
+/**
+ * 스크립트 창 안 입력칸(이름·거르기)에 값을 넣는다. 키보드로 치면 안 된다: 스크립트를 돌린 뒤 엑셀이 키보드 포커스를
+ * 칸(격자)으로 가져가서, 친 글이 시트 칸에 들어갔다 (실측). React 입력칸이라 값 setter + input 이벤트로 넣고, enter 면 Enter 키 이벤트도.
+ */
+async function xSetInput(f: Frame, inputExpr: string, value: string, enter: boolean): Promise<string> {
+  return ev<string>(f, `(() => {
+    const i = ${inputExpr};
+    if (!i) return '(no input)';
+    i.focus();
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(i, ${JSON.stringify(value)});
+    i.dispatchEvent(new Event('input', { bubbles: true }));
+    i.dispatchEvent(new Event('change', { bubbles: true }));
+    ${enter ? `for (const t of ['keydown', 'keypress', 'keyup']) i.dispatchEvent(new KeyboardEvent(t, { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));` : ''}
+    return i.value;
+  })()`);
 }
 
-/** CDPM 이 쓰는 스크립트 편집기를 연다. 열려 있는 편집기가 사용자 스크립트면 건드리지 않고 새로 만든다 */
-async function xOpenEditor(c: SheetCtx): Promise<Frame> {
-  let e = await xEditorFrame(c);
-  if (e && ((await xFirstLine(e)).startsWith(SCRIPT_MARK) || await xUntouchedTemplate(e))) return e;
-  // 자동화 탭 → 새 스크립트 → 코드 편집기에서 만들기
+/** 창이 열리며 미끄러져 들어오는 중에는 위치가 바뀐다 → 두 번 재서 같을 때까지 기다린 창 (눌러야 할 때) */
+async function xSettledPane(c: SheetCtx): Promise<Frame | undefined> {
+  let prev: Frame | undefined;
+  for (let i = 0; i < 12; i++) {
+    const f = await xPaneFrame(c);
+    if (f && prev && Math.abs(f.ox - prev.ox) < 1 && Math.abs(f.oy - prev.oy) < 1) return f;
+    prev = f;
+    await sleep(250);
+  }
+  return prev;
+}
+
+/** Office 스크립트 창 iframe (목록이든 편집기든) */
+async function xPaneFrame(c: SheetCtx): Promise<Frame | undefined> {
+  const seen = new Set<string>();
+  for (const f of [...await childFrames(c.x!), ...await childFramesBySrc(c.x!)]) {
+    const key = `${f.s.targetId}:${f.frameId ?? ''}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (await ev<boolean>(f, `!!${PANE_SEL}`, 4000).catch(() => false)) return f;
+  }
+  return undefined;
+}
+const isEditorView = (f: Frame) => ev<boolean>(f, `!!document.querySelector('[data-testid=testId-EditorHeaderCardRunButton]') && !!document.querySelector('.monaco-editor textarea')`, 4000).catch(() => false);
+const isListView = (f: Frame) => ev<boolean>(f, `!![...document.querySelectorAll('[data-testid=testId-Backstage]')].find((e) => e.getClientRects().length)`, 4000).catch(() => false);
+
+/** 리본의 스크립트 보기 → 최근 스크립트 로 스크립트 목록 창을 연다 */
+async function xOpenList(c: SheetCtx): Promise<Frame> {
   const sel = await ev<string>(c.x!, `(document.querySelector('#Automate') || {}).getAttribute ? document.querySelector('#Automate').getAttribute('aria-selected') : 'missing'`);
   if (sel === 'missing') throw new CdpmError('This Excel has no Automate tab (Office Scripts are not available for this account/file), so CDPM cannot run scripts here. Use the normal tools (browser_snapshot, browser_click, browser_type) instead.');
   if (sel !== 'true') await clickIn(c.s, '', c.x!, `document.querySelector('#Automate')`, 'Automate tab');
-  const btn = await waitFor(() => ev<boolean>(c.x!, `!!document.querySelector('#AutomateGroupNewScript')`), 4000);
-  if (!btn) throw new CdpmError('The "New Script" button did not appear on the Automate tab.');
-  // 같은 표시를 가진 요소가 화면 맨 위(제목 줄 근처)에도 있어 그걸 누르면 엑셀 홈으로 나가 버린다 (실측) → 열린 메뉴 안의 항목만
-  const ITEM = `[...document.querySelectorAll('[data-unique-id=Ribbon-AutomateCreateInCodeEditor], [data-automation-id=Ribbon-AutomateCreateInCodeEditor]')].find((e) => e.getClientRects().length && e.closest('[role=menu]') && e.getBoundingClientRect().top > 60)`;
-  // 메뉴가 이미 열려 있으면 새 스크립트를 다시 누르지 않는다 (누르면 닫힌다)
-  if (!(await ev<boolean>(c.x!, `!!(${ITEM})`))) await clickIn(c.s, '', c.x!, `document.querySelector('#AutomateGroupNewScript')`, 'New Script');
-  const item = await waitFor(() => ev<boolean>(c.x!, `!!(${ITEM})`), 4000);
-  if (!item) throw new CdpmError(`The "Create in Code Editor" item did not appear.${traceNote()}`);
-  await sleep(500); // 메뉴가 펼쳐지는 중에 누르면 메뉴만 닫히고 아무 일도 안 일어난다
-  await clickIn(c.s, '', c.x!, ITEM, 'Create in Code Editor');
-  e = await waitFor(async () => {
-    const f = await xEditorFrame(c);
-    if (!f) return undefined;
-    const first = await xFirstLine(f).catch(() => '');
-    return first.startsWith('function main') || first === '' || first.startsWith(SCRIPT_MARK) ? f : undefined;
-  }, 30_000, 500);
+  if (!(await waitFor(() => ev<boolean>(c.x!, `!!document.querySelector('#AutomateGroupViewScripts')`), 4000))) throw new CdpmError('The "View Scripts" button did not appear on the Automate tab.');
+  // 키보드(↓ Enter)는 쓰지 않는다: 포커스가 메뉴에 없으면 Enter 가 리본의 "새 스크립트"를 눌러 스크립트 파일이 생겼다 (실측).
+  // 보이는 메뉴 항목만 마우스로 누르고(같은 표시의 숨은 복사본이 화면 왼쪽 위에도 있다), 목록이 뜰 때까지 확인한다
+  const RECENT = `[...document.querySelectorAll('[data-unique-id=Ribbon-AutomateRecentScripts]')].find((e) => e.getClientRects().length && e.getBoundingClientRect().top > 60)`;
+  const menuOpen = () => ev<boolean>(c.x!, `!!(${RECENT})`);
+  const listed = () => waitFor(async () => { const x = await xPaneFrame(c); return x && await isListView(x) ? x : undefined; }, 6000, 400);
+  for (let i = 0; i < 3; i++) {
+    if (!(await menuOpen())) {
+      await clickIn(c.s, '', c.x!, `document.querySelector('#AutomateGroupViewScripts')`, 'View Scripts');
+      if (!(await waitFor(menuOpen, 4000))) continue;
+      await sleep(400);
+    }
+    await clickIn(c.s, '', c.x!, RECENT, 'Recent scripts');
+    if (await listed()) break;
+  }
+  const f = await waitFor(async () => { const x = await xPaneFrame(c); return x && await isListView(x) ? x : undefined; }, 30_000, 500);
+  if (!f) throw new CdpmError(`The Office Scripts list did not open within 30s.${traceNote()}`);
+  return f;
+}
+
+/** CDPM 이 쓰는 스크립트 편집기를 연다. 이미 만든 "CDPM sheet tool" 을 찾아 다시 쓰고, 없을 때만 한 번 만든다. 사용자 스크립트는 건드리지 않는다 */
+async function xOpenEditor(c: SheetCtx): Promise<Frame> {
+  let p = await xPaneFrame(c);
+  if (p && await isEditorView(p)) {
+    if ((await xFirstLine(p)).startsWith(SCRIPT_MARK)) return p;
+    // 사용자 스크립트가 열려 있다: 저장 안 한 변경이 있으면 건드리지 않고 멈춘다
+    const dirty = await ev<boolean>(p, `(() => { const b = document.querySelector('[data-testid=testId-EditorHeaderCardSaveButton]'); return !!b && !b.disabled && b.getAttribute('aria-disabled') !== 'true'; })()`).catch(() => false);
+    if (dirty) throw new CdpmError('The Office Scripts pane shows one of the user\'s scripts with unsaved changes, so CDPM left it alone. Ask the user to save or close it, then call again.');
+    await clickIn(c.s, '', p, `document.querySelector('[data-testid=testId-DetailsPageBackButton]')`, 'Back to all scripts');
+    p = (await waitFor(async () => { const x = await xPaneFrame(c); return x && await isListView(x) ? x : undefined; }, 10_000, 400)) ?? undefined;
+  }
+  if (!p || !(await isListView(p))) await xOpenList(c);
+  p = await xSettledPane(c);
+  if (!p || !(await isListView(p))) throw new CdpmError('The Office Scripts list is not showing.');
+  // 목록(최근 스크립트)의 이름은 믿을 수 없다: 이름을 바꿔도, 지워도 옛 이름으로 남는다 (실측). 항목마다 OneDrive 항목 ID 가 붙어 있으니 ID 로 찾는다.
+  // 거르기 칸은 쓰지 않는다 (이름으로 거르면 옛 이름으로 남은 우리 항목이 숨는다)
+  await xSetInput(p, `[...document.querySelectorAll('[data-testid=testId-Backstage] input')].find((e) => e.getClientRects().length)`, '', false).catch(() => undefined);
+  await sleep(500);
+  if (toolItemId) { const e = await xTryOpen(c, cardsById(toolItemId)); if (e) return e; }
+  const od = await odOpen(c);
+  try {
+    const files = await od.files();
+    const mine = files.find((f) => f.name === `${TOOL_SCRIPT}.osts`);
+    if (mine) {
+      toolItemId = await od.itemId(mine);
+      const e = await xTryOpen(c, cardsById(toolItemId));
+      if (e) return e;
+      // 있는데 목록에 없다 (다른 PC·브라우저에서 만든 경우 등): 새로 만들지 않는다
+      throw new CdpmError(`The "${TOOL_SCRIPT}" script is in the user's OneDrive but not in this Excel's Office Scripts list. Ask the user to open it once (Automate → View Scripts → ${TOOL_SCRIPT}), then call again. CDPM does not make a second copy.`);
+    }
+    return await xCreateTool(c, od, files);
+  } finally { await od.close(); }
+}
+
+/** 이 프로세스에서 알아낸 CDPM 스크립트의 OneDrive 항목 ID (다음부터는 파일 API 없이 목록에서 바로 찾는다) */
+let toolItemId: string | undefined;
+const cardsById = (id: string) => `[...document.querySelectorAll('[data-testid^="testId-scriptItem_"]')].filter((e) => e.getClientRects().length && decodeURIComponent(e.getAttribute('data-testid')).endsWith('/' + ${JSON.stringify(id)}))`;
+
+/** 목록에서 그 항목의 편집을 눌러 편집기를 연다. 지운 스크립트(목록에 남아 있음)면 "찾을 수 없습니다" 알림 → 다음 항목. 없으면 undefined */
+async function xTryOpen(c: SheetCtx, cards: string): Promise<Frame | undefined> {
+  for (let k = 0; k < 4; k++) {
+    const p = await xSettledPane(c);
+    if (!p || !(await isListView(p)) || !(await ev<boolean>(p, `${cards}.length > 0`))) return undefined;
+    await clickIn(c.s, '', p, `${cards}[0].querySelector('[data-testid=testId-DetailsPageEditButton]')`, `Edit "${TOOL_SCRIPT}"`);
+    const got = await waitFor(async () => {
+      const x = await xPaneFrame(c);
+      if (!x) return undefined;
+      if (await isEditorView(x)) return 'editor';
+      return (await ev<boolean>(x, `(() => { const m = document.querySelector('[data-testid=testId-MainReduxMessageBar]'); return !!m && m.innerText.trim().length > 0; })()`).catch(() => false)) ? 'missing' : undefined;
+    }, 40_000, 500);
+    if (got === 'editor') return (await xSettledPane(c)) ?? p;
+    if (got !== 'missing') throw new CdpmError(`Found the "${TOOL_SCRIPT}" script but it did not open in the editor. Call again.${traceNote()}`);
+    await sleep(800);
+  }
+  return undefined;
+}
+
+/** 새 스크립트를 하나 만들고 OneDrive 파일 이름을 CDPM sheet tool 로 */
+async function xCreateTool(c: SheetCtx, od: OneDrive, before: OdFile[]): Promise<Frame> {
+  let p = (await xPaneFrame(c))!;
+  p = (await xSettledPane(c)) ?? p;
+  // 없으면 한 번만 만든다: 창의 새 스크립트 → 코드 편집기에서 만들기
+  await clickIn(c.s, '', p, `document.querySelector('[data-testid=testId-BackstageHeaderCreateNewButton]')`, 'New script (pane)');
+  const first = `[...document.querySelectorAll('[role=menu] [role=menuitem]')].find((e) => e.getClientRects().length)`;
+  if (!(await waitFor(() => ev<boolean>(p!, `!!(${first})`), 3000))) throw new CdpmError(`The new-script menu did not open.${traceNote()}`);
+  await sleep(300);
+  await clickIn(c.s, '', p, first, 'Create in Code Editor');
+  const e = await waitFor(async () => { const x = await xPaneFrame(c); return x && await isEditorView(x) ? x : undefined; }, 30_000, 500);
   if (!e) throw new CdpmError(`The Office Scripts code editor did not open within 30s.${traceNote()}`);
+  toolItemId = await xNameNewScript(od, before);
   return e;
+}
+
+interface OdFile { id: number; name: string; list: string }
+interface OneDrive { files(): Promise<OdFile[]>; rename(f: OdFile, name: string): Promise<string>; itemId(f: OdFile): Promise<string>; close(): Promise<void> }
+
+/** OneDrive(개인 사이트) 문서에서 돌릴 파일 API 코드. BASE = /personal/… 경로 */
+const OD_FILES = `(async () => {
+  const H = { accept: 'application/json;odata=nometadata' };
+  const lists = await (await fetch(BASE + "/_api/web/lists?$filter=BaseTemplate eq 700&$select=Id", { headers: H })).json();
+  if (!lists.value) throw new Error('OneDrive lists: ' + JSON.stringify(lists).slice(0, 150));
+  const out = [];
+  for (const l of lists.value) {
+    const r = await (await fetch(BASE + "/_api/web/lists(guid'" + l.Id + "')/items?$select=Id,FileLeafRef&$filter=File_x0020_Type eq 'osts'&$top=5000", { headers: H })).json();
+    for (const i of r.value || []) out.push({ id: i.Id, name: i.FileLeafRef, list: l.Id });
+  }
+  return out;
+})()`;
+const odRename = (f: OdFile, name: string) => `(async () => {
+  const H = { accept: 'application/json;odata=nometadata' };
+  const digest = (await (await fetch(BASE + '/_api/contextinfo', { method: 'POST', headers: H })).json()).FormDigestValue;
+  const r = await fetch(BASE + "/_api/web/lists(guid'${f.list}')/items(${f.id})/ValidateUpdateListItem", { method: 'POST', headers: { ...H, 'content-type': 'application/json;odata=nometadata', 'X-RequestDigest': digest }, body: JSON.stringify({ formValues: [{ FieldName: 'FileLeafRef', FieldValue: ${JSON.stringify(name)} }], bNewDocumentUpdate: false }) });
+  const j = await r.json().catch(() => ({}));
+  const v = (j.value || [])[0];
+  return r.ok && v && !v.HasException ? 'ok' : 'HTTP ' + r.status + ' ' + ((v && v.ErrorMessage) || '');
+})()`;
+
+/** 목록 항목에 붙는 OneDrive 항목 ID (01… 형식) */
+const odItemId = (f: OdFile) => `(async () => {
+  const r = await fetch(BASE + "/_api/v2.0/sites/root/lists/${f.list}/items/${f.id}/driveItem?$select=id", { headers: { accept: 'application/json' } });
+  const j = await r.json();
+  if (!j.id) throw new Error('driveItem: HTTP ' + r.status);
+  return j.id;
+})()`;
+
+/**
+ * 사용자 OneDrive 의 파일 API 를 쓸 곳을 연다 (Office 스크립트는 OneDrive 의 .osts 파일).
+ * 엑셀 파일이 그 OneDrive 에 있으면 그 페이지에서 바로. 팀 사이트 파일이면 OneDrive 는 다른 주소라(…-my.sharepoint.com) 페이지에서 부를 수 없다
+ * (다른 출처, 틀에 넣기도 막힘: 실측) → OneDrive 주소를 뒤 탭으로 잠깐 열어 거기서 부르고 닫는다 (포커스·화면은 그대로)
+ */
+async function odOpen(c: SheetCtx): Promise<OneDrive> {
+  const where = await ev<{ host: string; personal: string | null }>(c.top, `({ host: location.hostname, personal: (location.pathname.match(new RegExp('/personal/[^/]+')) || [null])[0] })`);
+  if (where.host.endsWith('-my.sharepoint.com') && where.personal) {
+    const run = <T>(js: string) => ev<T>(c.top, js.replace('(async () => {', `(async () => { const BASE = ${JSON.stringify(where.personal)};`), 20_000);
+    return { files: () => run<OdFile[]>(OD_FILES), rename: (f, n) => run<string>(odRename(f, n)), itemId: (f) => run<string>(odItemId(f)), close: async () => {} };
+  }
+  if (!where.host.endsWith('.sharepoint.com')) throw new CdpmError(`This Excel is not on SharePoint/OneDrive (${where.host}), so CDPM cannot keep its Office script tidy here. Do it by hand.`);
+  const me = await ev<string>(c.top, `(async () => { const r = await fetch('/_api/SP.UserProfiles.PeopleManager/GetMyProperties?$select=PersonalUrl', { headers: { accept: 'application/json;odata=nometadata' } }); return (await r.json()).PersonalUrl || ''; })()`, 15_000).catch(() => '');
+  const u = me ? new URL(me) : undefined;
+  if (!u || !u.hostname.endsWith('-my.sharepoint.com')) throw new CdpmError('Could not find the user\'s OneDrive address (where Office scripts are kept).');
+  const personal = u.pathname.replace(/\/$/, '');
+  const browser = await browserConnection(c.s.slot);
+  const { targetId } = await browser.send<{ targetId: string }>('Target.createTarget', { url: 'about:blank', background: true }, 5000);
+  const close = async () => { await browser.send('Target.closeTarget', { targetId }, 5000).catch(() => undefined); };
+  try {
+    const { sessionId } = await browser.send<{ sessionId: string }>('Target.attachToTarget', { targetId, flatten: true }, 5000);
+    // 가벼운 API 주소 (앱 화면이 아니라 글 한 줄): 문서의 출처만 OneDrive 면 된다
+    await browser.send('Page.navigate', { url: `${u.origin}${personal}/_api/web/title` }, 10_000, sessionId);
+    const evalIn = async <T>(js: string, ms = 20_000): Promise<T> => {
+      const r = await browser.send<{ result?: { value?: T }; exceptionDetails?: { text: string; exception?: { description?: string } } }>('Runtime.evaluate', { expression: js, returnByValue: true, awaitPromise: true }, ms, sessionId);
+      if (r.exceptionDetails) throw new CdpmError(`OneDrive file API failed: ${(r.exceptionDetails.exception?.description ?? r.exceptionDetails.text).split('\n')[0]}`);
+      return r.result?.value as T;
+    };
+    const ready = await waitFor(() => evalIn<boolean>(`location.hostname === ${JSON.stringify(u.hostname)} && document.readyState === 'complete'`, 3000).catch(() => false), 15_000, 300);
+    if (!ready) throw new CdpmError('Could not open the user\'s OneDrive (where Office scripts are kept).');
+    const run = <T>(js: string) => evalIn<T>(js.replace('(async () => {', `(async () => { const BASE = ${JSON.stringify(personal)};`));
+    return { files: () => run<OdFile[]>(OD_FILES), rename: (f, n) => run<string>(odRename(f, n)), itemId: (f) => run<string>(odItemId(f)), close };
+  } catch (err) { await close(); throw err; }
+}
+
+/**
+ * 방금 만든 스크립트("스크립트 N")를 OneDrive 파일 API 로 "CDPM sheet tool" 로 바꾼다.
+ * 스크립트 창의 이름 바꾸기는 쓰지 않는다: 새 이름으로 사본을 만들고 옛 파일을 남긴다 (실측: 스크립트가 쌓였다). 파일 API 는 같은 파일의 이름만 바꾼다
+ */
+async function xNameNewScript(od: OneDrive, before: OdFile[]): Promise<string | undefined> {
+  const old = new Set(before.map((f) => `${f.list}:${f.id}`));
+  const added = await waitFor(async () => {
+    const a = (await od.files()).filter((f) => !old.has(`${f.list}:${f.id}`));
+    return a.length ? a : undefined;
+  }, 20_000, 1000);
+  if (!added || added.length !== 1) throw new CdpmError(`Made a new Office script but could not tell which OneDrive file it is (${added ? added.map((f) => f.name).join(', ') : 'none appeared'}), so it was not renamed to "${TOOL_SCRIPT}". Tell the user.`);
+  const f = added[0];
+  const res = await od.rename(f, TOOL_SCRIPT).catch((err) => String(err));
+  if (res !== 'ok') throw new CdpmError(`Made a new Office script ("${f.name}") but could not rename it to "${TOOL_SCRIPT}": ${res}. Tell the user.`);
+  trace.push(`new script ${f.name} → ${TOOL_SCRIPT}.osts`);
+  return od.itemId(f).catch(() => undefined);
 }
 
 /** 편집기 내용을 통째로 바꾼다 (가짜 전체 선택 + 붙여넣기: 자동 괄호·들여쓰기가 끼어들지 않음) */
 async function xSetCode(c: SheetCtx, e: Frame, code: string) {
+  // 편집기를 막 연 직후에는 줄이 아직 안 그려져 있다
+  if (!(await waitFor(() => ev<boolean>(e, `[...document.querySelectorAll('.monaco-editor .view-line')].some((l) => { const b = l.getBoundingClientRect(); return b.height > 0 && b.top >= 0 && b.bottom <= innerHeight; })`), 15_000, 300))) throw new CdpmError('The script editor did not finish loading.');
   // 편집기가 진짜 포커스를 가져야 붙여넣기를 받는다 (스크립트로 focus 만 하면 다른 사이트 iframe 이라 안 먹음: 실측) → 한 번 진짜로 누른다
   await clickIn(c.s, '', e, `[...document.querySelectorAll('.monaco-editor .view-line')].filter((l) => { const b = l.getBoundingClientRect(); return b.height && b.top >= 0 && b.bottom <= innerHeight; }).sort((a, b) => a.getBoundingClientRect().top - b.getBoundingClientRect().top)[0] || document.querySelector('.monaco-editor .view-lines')`, 'Script editor');
   await sleep(200);
@@ -1235,7 +1415,8 @@ export async function sheetAction(s: PageSession, a: SheetArgs): Promise<string>
     switch (a.action) {
       case 'info': {
         const st = await xState(c);
-        const ed = await xEditorFrame(c).catch(() => undefined);
+        const pane = await xPaneFrame(c).catch(() => undefined);
+        const ed = pane && await isEditorView(pane) ? pane : undefined;
         return [
           'App: Excel for the web',
           `Sheets (* = active): ${st.sheets.map((t) => (t.active ? `*${t.name}` : t.name)).join(', ')}`,
