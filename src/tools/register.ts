@@ -18,7 +18,7 @@ import { browserLabel } from '../chrome/finder.js';
 import { CdpmError } from '../errors.js';
 import { withFileLock, withSlotLock } from '../registry/lock.js';
 import { loadHumanState, saveHumanState } from '../page/human-state.js';
-import { foreignClients, notifyForeign, recordForeign } from '../chrome/foreign.js';
+import { foreignClients, judgedCdpm, notifyForeign, recordForeign } from '../chrome/foreign.js';
 import { macPermissionBubbles, macPressBubble } from '../chrome/mac-bubbles.js';
 import { getSecret, redact, siteAllows, validSecretName } from '../secrets.js';
 import { paths } from '../paths.js';
@@ -163,6 +163,7 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
   // 다른 자동화 도구가 슬롯에 붙었는지 (처음엔 잠깐만 기다리고, 늦으면 다음 결과에)
   await Promise.race([checkForeign(slot), sleep(1500)]);
   for (const f of readRegistry().slots[String(slot)]?.foreign ?? []) {
+    if (judgedCdpm(f.pid)) continue; // 예전 판정이 틀렸던 것 (CDPM 자신)
     const k = `${slot}:${agent}:${f.pid}:${f.at}`;
     if (foreignTold.has(k)) continue;
     if (foreignTold.size > 500) foreignTold.clear();

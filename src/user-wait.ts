@@ -15,18 +15,30 @@ const notifyBody = (tab: string, agent: string) => `${tab ? tab + ' · ' : ''}${
 /** 이보다 오래된 기록은 무시한다 (browser_wait는 최대 10분: 서버가 도중에 꺼져 못 지운 기록) */
 const STALE_SEC = 15 * 60;
 
+/**
+ * 같은 탭을 기다리는 중이거나 방금(이 시간 안) 그 탭 기다리기가 끝났으면 알림을 또 띄우지 않는다.
+ * 기다리기는 메시지가 오거나 시간이 다 되면 끝나고 에이전트가 곧바로 다시 기다린다: 사용자에게는 같은 일인데 알림이 두 번 뜨던 것.
+ */
+const RENOTIFY_GAP_SEC = 90;
+
 export async function startUserWait(slot: number, w: UserWait) {
-  await updateRegistry((r) => {
+  const notify = await updateRegistry((r) => {
     const rec = r.slots[String(slot)];
-    if (rec) rec.userWait = w;
-  }).catch(() => undefined);
-  osNotify(notifyTitle(slot), notifyBody(`Tab ${w.tabNo} [${w.tab}]`, w.agent));
+    if (!rec) return true;
+    const waiting = rec.userWait && rec.userWait.targetId === w.targetId && secondsSince(rec.userWait.at) < STALE_SEC;
+    const justEnded = rec.lastUserWait?.targetId === w.targetId && secondsSince(rec.lastUserWait.endedAt) < RENOTIFY_GAP_SEC;
+    rec.userWait = w;
+    return !waiting && !justEnded;
+  }).catch(() => true);
+  if (notify) osNotify(notifyTitle(slot), notifyBody(`Tab ${w.tabNo} [${w.tab}]`, w.agent));
 }
 
 export async function endUserWait(slot: number, at: string) {
   await updateRegistry((r) => {
     const rec = r.slots[String(slot)];
-    if (rec?.userWait?.at === at) delete rec.userWait;
+    if (rec?.userWait?.at !== at) return;
+    rec.lastUserWait = { targetId: rec.userWait.targetId, endedAt: new Date().toISOString() };
+    delete rec.userWait;
   }).catch(() => undefined);
 }
 
@@ -39,15 +51,23 @@ export function userWaits(): { slot: number | string; w: UserWait }[] {
 }
 
 /** 원격 슬롯을 기다리는 중 (그 PC의 serve가 그 PC에서 알리지만, 사용자는 이 PC 앞에 있을 수 있다: 여기서도 알린다) */
-const remoteWaits = new Map<string, { slot: string; w: UserWait }>();
+const remoteWaits = new Map<string, { slot: string; tabArg: string; w: UserWait }>();
 export function startRemoteUserWait(slot: string, agent: string, tab: string | number | undefined, what: string): () => void {
   const at = new Date().toISOString();
   const tabLabel = tab === undefined ? '' : typeof tab === 'number' || /^\d+$/.test(tab) ? `tab ${tab}` : `tab [${tab}]`;
   const key = `${slot}|${agent}|${at}`;
-  remoteWaits.set(key, { slot, w: { agent, tab: typeof tab === 'string' && !/^\d+$/.test(tab) ? tab : '', tabNo: Number(tab) || 0, targetId: '', what, at } });
-  osNotify(notifyTitle(slot), notifyBody(tabLabel.replace(/^tab/, 'Tab'), agent));
-  return () => { remoteWaits.delete(key); };
+  const same = `${slot}|${tab ?? ''}`;
+  const waiting = [...remoteWaits.values()].some((x) => `${x.slot}|${x.tabArg}` === same);
+  const ended = remoteEnded.get(same);
+  remoteWaits.set(key, { slot, tabArg: String(tab ?? ''), w: { agent, tab: typeof tab === 'string' && !/^\d+$/.test(tab) ? tab : '', tabNo: Number(tab) || 0, targetId: '', what, at } });
+  if (!waiting && !(ended && Date.now() - ended < RENOTIFY_GAP_SEC * 1000)) osNotify(notifyTitle(slot), notifyBody(tabLabel.replace(/^tab/, 'Tab'), agent));
+  return () => {
+    remoteWaits.delete(key);
+    if (remoteEnded.size > 200) remoteEnded.clear();
+    remoteEnded.set(same, Date.now());
+  };
 }
+const remoteEnded = new Map<string, number>();
 
 const told = new Set<string>();
 /** 다른 에이전트가 사용자를 기다리고 있으면 머리말 경고 줄 (에이전트마다 기다림 하나에 한 번) */

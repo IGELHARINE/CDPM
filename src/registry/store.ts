@@ -59,6 +59,8 @@ export interface SlotRecord {
   foreign?: { pid: number; name: string; at: string }[];
   /** 에이전트가 browser_wait(user)로 사용자가 직접 할 일(캡차·로그인 등)을 기다리는 중 */
   userWait?: { agent: string; tab: string; tabNo: number; targetId: string; what: string; at: string };
+  /** 방금 끝난 사용자 기다리기 (같은 탭을 곧바로 다시 기다리면 알림을 또 띄우지 않으려고) */
+  lastUserWait?: { targetId: string; endedAt: string };
   /** 마지막으로 조작한 탭의 페이지 제목 (상태줄용) */
   title?: string;
   /** 마지막으로 조작한 탭의 CDP targetId (상태줄이 그 탭의 지금 제목을 읽을 때 씀) */

@@ -3,6 +3,7 @@
 // 그러면 슬롯을 다시 켤 때까지 다운로드 목록의 '열기'·'폴더 열기'가 아무 반응이 없다 (사무실 PC에서 실제로 생김).
 // 막을 수는 없으니(포트는 이 PC 안 누구나 붙을 수 있음) 붙은 것을 알아채 사용자에게 바로 알리게 한다.
 import { execFile } from 'node:child_process';
+import { realpathSync } from 'node:fs';
 import { osNotify } from '../notify.js';
 import { portOf } from '../slots.js';
 import { readRegistry, updateRegistry } from '../registry/store.js';
@@ -27,13 +28,26 @@ async function who(pid: number): Promise<string | null> {
   }
   // CDPM 자신(MCP 서버·옵저버·cdpm serve)과 Chrome(자기 포트에 붙는 일은 없지만 혹시)은 빼고, 못 읽으면 다음에 다시 본다
   if (!cmd) return null;
-  // CDPM 자체만 뺀다: 설치된 패키지(cdpm-mcp) 또는 cdpm 폴더의 dist/cli.js·dist-test (폴더 이름에 cdpm만 들어간 다른 스크립트는 빼지 않는다)
-  const isCdpm = /[\\/]cdpm-mcp[\\/]/i.test(cmd) || /cdpm[^\s"\\/]*[\\/](?:dist|dist-test)[\\/]/i.test(cmd) || /(?:^|[\s"\\/])dist-test[\\/]test[\\/]/.test(cmd);
-  const name = isCdpm ? null : /chrome|chromium|brave|msedge/i.test(cmd.split(/\s+/)[0] ?? '') ? null : shortName(cmd);
+  const name = isCdpmCommand(cmd) ? null : /chrome|chromium|brave|msedge/i.test(cmd.split(/\s+/)[0] ?? '') ? null : shortName(cmd);
   if (whoCache.size > 500) whoCache.clear();
   whoCache.set(pid, name);
   return name;
 }
+// CDPM 자체만 뺀다: 설치된 패키지(cdpm-mcp) 또는 cdpm 폴더의 dist/cli.js·dist-test (폴더 이름에 cdpm만 들어간 다른 스크립트는 빼지 않는다)
+const cdpmPath = (p: string) => /[\\/]cdpm-mcp[\\/]/i.test(p) || /cdpm[^\s"\\/]*[\\/](?:dist|dist-test)[\\/]/i.test(p) || /(?:^|[\s"\\/])dist-test[\\/]test[\\/]/.test(p);
+/** 명령줄이 CDPM인지. 'node /opt/homebrew/bin/cdpm'처럼 링크로 켠 것(Codex 설정이 이렇게 켠다)은 실제 파일로 따라가 본다 */
+export function isCdpmCommand(cmd: string): boolean {
+  if (cdpmPath(cmd)) return true;
+  const args = cmd.match(/"[^"]*"|\S+/g) ?? [];
+  for (const a of args.slice(1, 6)) {
+    const p = a.replace(/^"|"$/g, '');
+    if (p.startsWith('-')) continue;
+    try { return cdpmPath(realpathSync(p)); } catch { return false; }
+  }
+  return false;
+}
+/** 이번에 살펴보고 CDPM 자신으로 판단한 프로세스인지 (예전에 잘못 남은 경고를 걸러 낼 때) */
+export const judgedCdpm = (pid: number) => whoCache.get(pid) === null;
 function shortName(cmd: string): string {
   const exe = (cmd.match(/^"([^"]+)"/)?.[1] ?? cmd.split(/\s+/)[0] ?? '').split(/[\\/]/).pop() ?? 'unknown';
   // node·python 같은 실행기면 무엇을 돌리는지 (스크립트·패키지 이름) 한 단어 더
@@ -82,7 +96,7 @@ export async function recordForeign(slot: number, list: ForeignClient[]): Promis
   await updateRegistry((r) => {
     const rec = r.slots[String(slot)];
     if (!rec) return;
-    const seen = rec.foreign ?? [];
+    const seen = (rec.foreign ?? []).filter((x) => !judgedCdpm(x.pid));
     for (const f of list) if (!seen.some((x) => x.pid === f.pid)) { const e = { ...f, at: nowIso() }; seen.push(e); added.push(e); }
     rec.foreign = seen.slice(-5);
   }).catch(() => undefined);
