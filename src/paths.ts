@@ -43,6 +43,8 @@ export interface CdpmConfig {
   updateCheck?: boolean;
   /** true면 Chrome의 "이 페이지를 번역할까요?" 제안을 그대로 둔다 (기본: 끔) */
   translate?: boolean;
+  /** true면 슬롯 Chrome의 "항상 보안 연결 사용"(HTTPS 우선)을 끄지 않는다 (기본: 끈다. http 전용 사이트가 경고 화면에 막혀서) */
+  httpsFirst?: boolean;
   /** 슬롯별 다운로드 폴더 (`cdpm downloads 3 <폴더>`). 빈 문자열은 "기본 폴더로 되돌리기 대기" */
   downloadDirs?: Record<string, string>;
 }

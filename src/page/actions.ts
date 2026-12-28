@@ -1774,6 +1774,11 @@ export async function navigate(s: PageSession, rawUrl: string): Promise<string> 
     await new Promise((res) => setImmediate(res));
     const dl = downloadNote(s);
     if (dl) return `A file download started instead of navigation (response was a file).${dl}`;
+    if (/BLOCKED_BY_CLIENT/.test(r.errorText) && /^http:/i.test(url) && s.network.list().some((e) => e.httpsUpgraded && e.type === 'Document' && !!e.failed)) {
+      throw new CdpmError(`Navigation failed (${decodeUrl(url)}): this http:// site has no HTTPS, and this slot's Chrome has "Always use secure connections" on (Chrome tried HTTPS first and stopped). `
+        + `It is not an extension, an ad blocker or a site block, and incognito does not help. The tab now shows Chrome's own "Connection is not secure" warning, which page tools can't read (snapshot, text and screenshots look blank). `
+        + `Slots started by CDPM 0.1.50 or later have this setting off: restart this slot (browser_close, then browser_launch) and open the address again. Or ask the user to press "Continue to site" in the slot window.`);
+    }
     throw new CdpmError(`Navigation failed (${decodeUrl(url)}): ${r.errorText}${/TIMED_OUT|INTERNET_DISCONNECTED|NAME_NOT_RESOLVED|CONNECTION/.test(r.errorText) ? ' — check the connection or URL' : ''}`);
   }
   // loaderId가 없으면 같은 문서 안 이동(#해시)이라 새로 로딩하지 않는다.

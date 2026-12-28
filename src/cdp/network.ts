@@ -30,6 +30,8 @@ export interface NetEntry {
   remoteIp?: string;
   /** 탭 맨 위 문서 요청 (iframe 아님) */
   top?: boolean;
+  /** Chrome이 http:// 요청을 스스로 https://로 바꿔 보낸 것 ("항상 보안 연결 사용", HTTPS 우선) */
+  httpsUpgraded?: boolean;
 }
 
 export interface BlockRule {
@@ -57,6 +59,8 @@ export function describeRules(rules: { pattern: string; agent: string; label?: s
   }
   return [...groups.entries()].map(([k, g]) => `${k}${g.label ? ` [${g.n} pattern${g.n > 1 ? 's' : ''}]` : ''}${g.quiet ? ' (quiet)' : ''} (${g.agent})`).join(', ');
 }
+
+const headerOf = (h: Record<string, unknown> | undefined, name: string) => Object.entries(h ?? {}).find(([k]) => k.toLowerCase() === name.toLowerCase())?.[1];
 
 /** 슬롯 브라우저 연결을 얻는 함수 (sessions.ts가 넣어 준다: 서로 불러오면 순환이 생겨서) */
 let browserOf: ((slot: number) => Promise<CdpConnection>) | undefined;
@@ -122,6 +126,7 @@ export class NetworkRecorder {
       };
       // 맨 위 문서가 바뀌면 그 사이트를 기억한다 (업체 규칙에서 자기 사이트 요청 빼기, 신호를 사이트별로 알리기)
       if (p.type === 'Document' && this.targetId && p.frameId === this.targetId) { this.setTopUrl(p.request.url); e.top = true; }
+      if (p.redirectResponse && /HttpsUpgrades|HTTPS-?First/i.test(String(headerOf(p.redirectResponse.headers, 'Non-Authoritative-Reason') ?? ''))) e.httpsUpgraded = true;
       const early = this.earlyBlocked.get(p.requestId);
       if (early) { e.blockedBy = early; this.earlyBlocked.delete(p.requestId); }
       this.byId.set(p.requestId, e);

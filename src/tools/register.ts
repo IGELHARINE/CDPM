@@ -447,7 +447,9 @@ function fmtSize(n?: number) {
 function netLine(e: NetEntry, rules: BlockRule[] = []): string {
   // CDPM이 막은 요청은 막을 때 표시해 둔다. 표시가 없는데 BLOCKED_BY_CLIENT면 브라우저 자체(Brave 실드 등)나 확장 프로그램이 막은 것이다.
   const ours = !e.blockedBy && e.failed && /BLOCKED_BY_CLIENT/.test(e.failed) ? rules.find((r) => r.mode !== 'empty' && wildcard(r.pattern).test(e.url)) : undefined;
-  const blockedBy = e.blockedBy ?? (ours ? ours.label ?? ours.pattern : e.failed && /BLOCKED_BY_CLIENT/.test(e.failed) ? 'by the browser itself (e.g. Brave Shields) or an extension, not CDPM' : undefined);
+  const blockedBy = e.blockedBy ?? (ours ? ours.label ?? ours.pattern : e.failed && /BLOCKED_BY_CLIENT/.test(e.failed)
+    ? e.httpsUpgraded ? `by Chrome's "Always use secure connections": it tried HTTPS first and this site has no HTTPS. Not an extension, not CDPM` : 'by the browser itself (e.g. Brave Shields) or an extension, not CDPM'
+    : undefined);
   const status = e.failed
     ? `failed ${e.failed}${blockedBy ? ` (blocked: ${blockedBy})` : ''}`
     : e.status !== undefined ? String(e.status) + (e.fromCache ? ' (cache)' : '') + (e.blockedBy ? ` (not sent: ${e.blockedBy})` : '') : '…';

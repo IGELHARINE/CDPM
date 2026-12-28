@@ -87,6 +87,9 @@ function editJson(file: string, create: boolean, edit: (o: Record<string, any>) 
  * 켜기 직전(Chrome이 꺼져 있을 때) 프로필 설정을 슬롯에 맞춘다. 모두 Chrome 화면(UI) 설정이라 페이지는 알 수 없다.
  * - "이 페이지를 번역할까요?" 제안 끄기 (외국 사이트에서 떠서 화면을 가리고 클릭이 빗나감). config translate: true로 둠
  * - 사용자가 정한 다운로드 폴더 (`cdpm downloads N <폴더>`, 묻지 않고 거기에 저장). 실행 중인 Chrome은 이 값을 밖에서 못 바꿔서 켤 때 넣는다
+ * - "항상 보안 연결 사용"(HTTPS 우선) 끄기: 켜져 있으면 HTTPS가 없는 http:// 사이트를 Chrome이 자기 경고 화면으로 막는데,
+ *   그 화면은 CDP로 읽히지 않아(빈 화면, ERR_BLOCKED_BY_CLIENT) 에이전트가 확장 프로그램 탓으로 오해한다. https가 있는 사이트는 그대로 https로 연다.
+ *   값이 이미 있으면(사용자가 슬롯 설정에서 켰으면) 건드리지 않는다. config httpsFirst: true면 끄지 않는다
  * 실패하면 그대로 둔다 (슬롯은 켜져야 한다).
  */
 export function tuneProfile(profileDir: string, slot: number, config: CdpmConfig = readConfig()): void {
@@ -96,6 +99,10 @@ export function tuneProfile(profileDir: string, slot: number, config: CdpmConfig
       let changed = false;
       const put = (obj: Record<string, any>, key: string, v: unknown) => { if (obj[key] !== v) { obj[key] = v; changed = true; } };
       if (config.translate !== true) put((p.translate ??= {}), 'enabled', false);
+      if (config.httpsFirst !== true) {
+        if (p.https_only_mode_enabled === undefined) put(p, 'https_only_mode_enabled', false);
+        if (p.https_first_balanced_mode_enabled === undefined) put(p, 'https_first_balanced_mode_enabled', false);
+      }
       if (dir) {
         put((p.download ??= {}), 'default_directory', dir);
         put(p.download, 'directory_upgrade', true);
