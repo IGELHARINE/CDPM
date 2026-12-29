@@ -6,6 +6,7 @@
 //   (내 노트북 브라우저에서 연 악성 페이지가 몰래 이 주소로 요청하는 것을 막는다). Host 머리말도 확인한다 (DNS 리바인딩 방지).
 // - CDP(크롬 조종 통로)는 이 PC 밖으로 내보내지 않는다. CDPM 도구 호출만 받는다.
 // - 공유할 슬롯·도구를 정할 수 있고(--slots, --allow), 받은 명령은 이 창에 모두 찍는다.
+import { markSelfCdpm } from '../chrome/foreign.js';
 import { randomUUID } from 'node:crypto';
 import http from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -73,6 +74,7 @@ function deny(res: http.ServerResponse, code: number, text: string) {
 const TEST_LOCAL = process.env.CDPM_TEST_SERVE_LOCAL === '1';
 
 export async function startServe(opts: ServeOptions): Promise<{ host: string; port: number; observePort: number | null; name: string; close: () => Promise<void> }> {
+  markSelfCdpm(); // 다른 CDPM이 이 프로세스를 다른 자동화 프로그램으로 잘못 알지 않게
   const port = opts.port ?? SERVE_PORT;
   const log = opts.log ?? ((l: string) => console.log(`[${new Date().toLocaleString()}] ${l}`));
   let host: string;

@@ -4,6 +4,7 @@
 //    에이전트에게는 슬롯 메시지로 "사용자가 이렇게 했다"고만 알린다.
 //  - 이 PC 안에서만 열리고(127.0.0.1), 요청마다 이 서버가 만든 표(token)를 확인한다:
 //    화면에 로그인된 내용이 그대로 나오고 탭을 닫을 수도 있으므로, 다른 웹 페이지가 이 주소를 부르지 못하게 한다.
+import { markSelfCdpm } from '../chrome/foreign.js';
 import { createHash, randomBytes } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
@@ -132,6 +133,7 @@ interface Client { res: http.ServerResponse; slots: Set<number> | 'all'; /** 보
 
 /** embedded: cdpm serve 안에서 다른 PC에 화면을 내보내려고 띄운 옵저버 (watch.json을 쓰지 않고, 저절로 꺼지지 않고, 다른 PC 슬롯을 섞지 않는다) */
 export async function startWatchServer(wantPort = WATCH_PORT, opts: { embedded?: boolean } = {}): Promise<{ port: number; token: string; close: (exit?: boolean) => void }> {
+  markSelfCdpm(); // 다른 CDPM이 이 프로세스를 다른 자동화 프로그램으로 잘못 알지 않게
   /** 실제로 열린 포트 (0을 주면 빈 포트를 골라 준다: 시험용) */
   let port = wantPort;
   const token = randomBytes(18).toString('hex');

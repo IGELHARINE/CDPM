@@ -3,10 +3,14 @@
 // 그러면 슬롯을 다시 켤 때까지 다운로드 목록의 '열기'·'폴더 열기'가 아무 반응이 없다 (사무실 PC에서 실제로 생김).
 // 막을 수는 없으니(포트는 이 PC 안 누구나 붙을 수 있음) 붙은 것을 알아채 사용자에게 바로 알리게 한다.
 import { execFile } from 'node:child_process';
-import { realpathSync } from 'node:fs';
+import fs, { realpathSync } from 'node:fs';
+import path from 'node:path';
 import { osNotify } from '../notify.js';
 import { portOf } from '../slots.js';
 import { readRegistry, updateRegistry } from '../registry/store.js';
+import { paths } from '../paths.js';
+import { pidAlive } from '../util.js';
+import { VERSION } from '../version.js';
 import { nowIso } from '../util.js';
 
 export interface ForeignClient { pid: number; name: string }
@@ -17,7 +21,7 @@ const run = (cmd: string, args: string[], timeout = 5000) =>
 /** 프로세스 번호 → 이름 (CDPM 자신이면 null). 한 번 본 프로세스는 기억한다 */
 const whoCache = new Map<number, string | null>();
 async function who(pid: number): Promise<string | null> {
-  if (pid === process.pid) return null;
+  if (pid === process.pid || markedCdpm(pid)) return null;
   const known = whoCache.get(pid);
   if (known !== undefined) return known;
   let cmd = '';
@@ -46,6 +50,20 @@ export function isCdpmCommand(cmd: string): boolean {
   }
   return false;
 }
+/**
+ * 이 프로세스가 CDPM이라고 표시해 둔다 (MCP 서버·cdpm serve·관제 화면이 켤 때). 명령줄 모양(바로가기, npx, 다른 실행기)과
+ * 상관없이 다른 CDPM이 이 프로세스를 다른 자동화 프로그램으로 잘못 알지 않게. 끝난 프로세스의 표시는 이때 치운다.
+ */
+export function markSelfCdpm(): void {
+  try {
+    const dir = paths.procs();
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, String(process.pid)), VERSION);
+    for (const f of fs.readdirSync(dir)) { const n = Number(f); if (n && n !== process.pid && !pidAlive(n)) fs.rmSync(path.join(dir, f), { force: true }); }
+  } catch { /* 표시를 못 해도 명령줄로 알아본다 */ }
+}
+const markedCdpm = (pid: number) => { try { return fs.existsSync(path.join(paths.procs(), String(pid))); } catch { return false; } };
+
 /** 이번에 살펴보고 CDPM 자신으로 판단한 프로세스인지 (예전에 잘못 남은 경고를 걸러 낼 때) */
 export const judgedCdpm = (pid: number) => whoCache.get(pid) === null;
 function shortName(cmd: string): string {
@@ -92,12 +110,13 @@ export async function foreignAll(slots: number[]): Promise<Map<number, ForeignCl
 
 /** 슬롯 기록에 남기고(다시 켤 때까지), 이번에 처음 본 것만 돌려준다 (여러 프로세스가 동시에 봐도 한 번만: 기록 잠금 안에서 판단) */
 export async function recordForeign(slot: number, list: ForeignClient[]): Promise<{ pid: number; name: string; at: string }[]> {
-  const added: { pid: number; name: string; at: string }[] = [];
+  const added: { pid: number; name: string; at: string; by: string }[] = [];
   await updateRegistry((r) => {
     const rec = r.slots[String(slot)];
     if (!rec) return;
-    const seen = (rec.foreign ?? []).filter((x) => !judgedCdpm(x.pid));
-    for (const f of list) if (!seen.some((x) => x.pid === f.pid)) { const e = { ...f, at: nowIso() }; seen.push(e); added.push(e); }
+    // 0.1.50까지의 판단으로 남은 기록(by 없음)은 버린다: 바로가기로 켠 CDPM을 남으로 잘못 본 것이 섞여 있다
+    const seen = (rec.foreign ?? []).filter((x) => x.by && !judgedCdpm(x.pid));
+    for (const f of list) if (!seen.some((x) => x.pid === f.pid)) { const e = { ...f, at: nowIso(), by: VERSION }; seen.push(e); added.push(e); }
     rec.foreign = seen.slice(-5);
   }).catch(() => undefined);
   return added;

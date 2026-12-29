@@ -16,6 +16,7 @@ import { pidAlive } from './util.js';
 import { DEFAULT_AGENT, registerTools, serverInstructions } from './tools/register.js';
 import { wrapLocal } from './remote/wrap.js';
 import { VERSION } from './version.js';
+import { markSelfCdpm } from './chrome/foreign.js';
 
 /** Claude Code·Codex 등이 띄우는 stdio MCP 서버 (창마다 하나, 이 프로세스 안에서 직접 한다). */
 export async function startServer() {
@@ -42,8 +43,12 @@ export async function startDirectServer() {
   wrapLocal(server, DEFAULT_AGENT);
   registerTools(server);
   await server.connect(new StdioServerTransport());
-  // 0.1.40 창의 연결(relay)이 띄운 엔진: 연결 쪽이 끝나면(파이프가 닫히면) 바로 같이 끝난다 (남아서 슬롯 감시를 계속하지 않게)
-  if (process.env.CDPM_ENGINE === '1') for (const ev of ['end', 'close'] as const) process.stdin.on(ev, () => process.exit(0));
+  // 띄운 프로그램(Claude Code·Codex 등)이 끝나면 같이 끝난다. 예전에는 남아서 몇 주씩 옛 버전으로 슬롯 감시를 계속했다
+  // (옛 판단으로 같은 CDPM을 다른 자동화 프로그램이라고 알림을 띄우는 등). 파이프가 닫히거나 부모 프로세스가 없어지면 끝낸다.
+  for (const ev of ['end', 'close'] as const) process.stdin.on(ev, () => process.exit(0));
+  const parent = process.ppid;
+  setInterval(() => { if (!pidAlive(parent) || (process.platform !== 'win32' && process.ppid === 1)) process.exit(0); }, 30_000).unref();
+  markSelfCdpm();
   startBackground();
 }
 

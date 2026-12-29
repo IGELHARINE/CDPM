@@ -56,7 +56,8 @@ export interface SlotRecord {
   /** 에이전트들에게 한 번씩 알릴 일 (예: 업데이트 때문에 다시 켬). 10분 지나면 알리지 않는다 */
   notice?: { text: string; at: string };
   /** CDPM이 아닌 프로그램이 이 슬롯 디버깅 포트에 붙은 것을 본 기록 (슬롯을 다시 켜면 사라진다). 그 도구가 Chrome을 바꿨을 수 있다 */
-  foreign?: { pid: number; name: string; at: string }[];
+  /** by: 이 판단을 한 CDPM 버전 (없으면 0.1.50 이하의 판단: 믿지 않는다) */
+  foreign?: { pid: number; name: string; at: string; by?: string }[];
   /** 에이전트가 browser_wait(user)로 사용자가 직접 할 일(캡차·로그인 등)을 기다리는 중 */
   userWait?: { agent: string; tab: string; tabNo: number; targetId: string; what: string; at: string };
   /** 방금 끝난 사용자 기다리기 (같은 탭을 곧바로 다시 기다리면 알림을 또 띄우지 않으려고) */

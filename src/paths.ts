@@ -18,6 +18,8 @@ export const paths = {
   profile: (slot: number, browser?: string) => path.join(cdpmHome(), 'profiles', browser && browser !== 'chrome' ? `${slot}-${browser}` : String(slot)),
   /** 시크릿(일회용) 슬롯 프로필을 두는 곳. 슬롯을 끄면 그 폴더를 지운다 */
   incognitoRoot: () => path.join(cdpmHome(), 'incognito'),
+  /** 돌고 있는 CDPM 프로세스 표시 (파일 이름 = 프로세스 번호). 다른 자동화 프로그램과 구별하려고 */
+  procs: () => path.join(cdpmHome(), 'procs'),
   icon: (slot: number) => path.join(cdpmHome(), 'icons', `${slot}.ico`),
   config: () => path.join(cdpmHome(), 'config.json'),
   /** 휴먼 입력으로 정해 둔 슬롯 번호들 (껐다 켜도 남는다) */

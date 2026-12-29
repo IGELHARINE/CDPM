@@ -163,7 +163,7 @@ async function header(slot: number, agent: string, tabs: TabView[], opts: { exec
   // 다른 자동화 도구가 슬롯에 붙었는지 (처음엔 잠깐만 기다리고, 늦으면 다음 결과에)
   await Promise.race([checkForeign(slot), sleep(1500)]);
   for (const f of readRegistry().slots[String(slot)]?.foreign ?? []) {
-    if (judgedCdpm(f.pid)) continue; // 예전 판정이 틀렸던 것 (CDPM 자신)
+    if (!f.by || judgedCdpm(f.pid)) continue; // 옛 버전이 남긴 기록이거나 CDPM 자신 (예전 판정이 틀린 것)
     const k = `${slot}:${agent}:${f.pid}:${f.at}`;
     if (foreignTold.has(k)) continue;
     if (foreignTold.size > 500) foreignTold.clear();
